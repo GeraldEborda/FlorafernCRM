@@ -1,0 +1,233 @@
+﻿using CRMFlorafern.api.Security;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
+using CRMFlorafern.infrastructure.data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CRMFlorafern.api.Controllers;
+
+/// <summary>
+/// Notifications. When the list is requested, the API first creates any new notifications that are due:
+///   - a birthday / anniversary in the next 14 days
+///   - a customer who has owed money for more than 14 days
+/// Each one is created only once (DedupeKey).
+/// Place in: CRMFlorafern.api/Controllers/NotificationsController.cs
+/// </summary>
+[ApiController]
+[Route("api/notifications")]
+[SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
+public class NotificationsController : ControllerBase
+{
+    private const int OccasionWindowDays = 14;
+    private const int OverdueAfterDays = 14;
+
+    private readonly CrmDbContext _db;
+
+    public NotificationsController(CrmDbContext db)
+    {
+        _db = db;
+    }
+
+    // =============================================================
+    // GET: api/notifications
+    // =============================================================
+
+    [HttpGet]
+    public async Task<ActionResult<List<NotificationDto>>> GetAll()
+    {
+        await SyncAsync();
+
+        var list = await _db.Notifications
+            .AsNoTracking()
+            .OrderByDescending(n => n.CreatedAt)
+            .ThenByDescending(n => n.NotificationId)
+            .Take(300)
+            .ToListAsync();
+
+        return Ok(list.Select(ReminderHelpers.ToDto).ToList());
+    }
+
+    // =============================================================
+    // POST: api/notifications/5/read
+    // =============================================================
+
+    [HttpPost("{id:int}/read")]
+    public async Task<IActionResult> MarkRead(int id)
+    {
+        var n = await _db.Notifications.FirstOrDefaultAsync(x => x.NotificationId == id);
+
+        if (n == null)
+            return NotFound(new { message = "Notification not found." });
+
+        n.IsRead = true;
+        await _db.SaveChangesAsync();
+
+        return NoContent();
+    }
+
+    // =============================================================
+    // POST: api/notifications/mark-all-read
+    // =============================================================
+
+    [HttpPost("mark-all-read")]
+    public async Task<IActionResult> MarkAllRead()
+    {
+        var unread = await _db.Notifications.Where(n => !n.IsRead).ToListAsync();
+
+        foreach (var n in unread)
+            n.IsRead = true;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new { count = unread.Count });
+    }
+
+    // =============================================================
+    // POST: api/notifications/send-pending
+    // Marks every pending birthday / anniversary reminder as sent.
+    // =============================================================
+
+    [HttpPost("send-pending")]
+    public async Task<IActionResult> SendPending()
+    {
+        var pending = await _db.Notifications
+            .Where(n => n.Status == "pending" && (n.Type == "Birthday" || n.Type == "Anniversary"))
+            .ToListAsync();
+
+        int? userId = HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id
+            ? id
+            : null;
+
+        foreach (var n in pending)
+        {
+            n.Status = "sent";
+            n.SentAt = DateTime.UtcNow;
+            n.IsRead = true;
+            n.SentByUserId = userId;
+        }
+
+        await _db.SaveChangesAsync();
+
+        return Ok(new { count = pending.Count });
+    }
+
+    // =============================================================
+    // Creates the notifications that are due but do not exist yet
+    // =============================================================
+
+    private async Task SyncAsync()
+    {
+        DateTime today = DateTime.Today;
+        DateTime nowUtc = DateTime.UtcNow;
+
+        var existingKeys = (await _db.Notifications
+                .Where(n => n.DedupeKey != null)
+                .Select(n => n.DedupeKey!)
+                .ToListAsync())
+            .ToHashSet();
+
+        var toAdd = new List<Notification>();
+
+        // ---- upcoming birthdays / anniversaries ----
+
+        var occasions = await (
+            from o in _db.CustomerOccasions.AsNoTracking()
+            join c in _db.Customers.AsNoTracking() on o.CustomerId equals c.CustomerId
+            where c.IsActive
+            select new
+            {
+                o.CustomerOccasionId,
+                o.CustomerId,
+                o.OccasionType,
+                o.PersonAssociated,
+                o.OccasionDate,
+                c.FirstName,
+                c.LastName
+            })
+            .ToListAsync();
+
+        foreach (var o in occasions)
+        {
+            DateTime next = ReminderHelpers.NextOccurrence(o.OccasionDate, today);
+            int days = (next - today).Days;
+
+            if (days > OccasionWindowDays)
+                continue;
+
+            string key = $"occ:{o.CustomerOccasionId}:{next.Year}";
+
+            if (!existingKeys.Add(key))
+                continue;
+
+            string type = ReminderHelpers.NotificationType(o.OccasionType);
+
+            toAdd.Add(new Notification
+            {
+                Type = type,
+                Title = $"Upcoming {type}",
+                Message = ReminderHelpers.DescribeOccasion(
+                    $"{o.FirstName} {o.LastName}".Trim(), o.PersonAssociated, o.OccasionType, next, days),
+                CustomerId = o.CustomerId,
+                CustomerOccasionId = o.CustomerOccasionId,
+                Status = "pending",
+                IsRead = false,
+                CreatedAt = nowUtc,
+                DedupeKey = key
+            });
+        }
+
+        // ---- overdue balances ----
+
+        var oldestUnpaid = await _db.SalesTransactions
+            .AsNoTracking()
+            .Where(s => s.RemainingBalance > 0m)
+            .GroupBy(s => s.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Oldest = g.Min(s => s.TransactionDate) })
+            .ToListAsync();
+
+        var owing = await _db.Customers
+            .AsNoTracking()
+            .Where(c => c.IsActive && c.OutstandingBalance > 0m)
+            .Select(c => new { c.CustomerId, c.FirstName, c.LastName, c.OutstandingBalance })
+            .ToListAsync();
+
+        foreach (var c in owing)
+        {
+            var since = oldestUnpaid.FirstOrDefault(x => x.CustomerId == c.CustomerId);
+            if (since == null)
+                continue;
+
+            int daysOwed = (int)(nowUtc - since.Oldest).TotalDays;
+
+            if (daysOwed < OverdueAfterDays)
+                continue;
+
+            string key = $"bal:{c.CustomerId}:{today:yyyyMM}";
+
+            if (!existingKeys.Add(key))
+                continue;
+
+            toAdd.Add(new Notification
+            {
+                Type = "Balance",
+                Title = "Overdue Balance",
+                Message =
+                    $"{c.FirstName} {c.LastName}".Trim() +
+                    $" has an unpaid balance of \u20B1{c.OutstandingBalance:N0} for {daysOwed} days.",
+                CustomerId = c.CustomerId,
+                Status = "pending",
+                IsRead = false,
+                CreatedAt = nowUtc,
+                DedupeKey = key
+            });
+        }
+
+        if (toAdd.Count > 0)
+        {
+            _db.Notifications.AddRange(toAdd);
+            await _db.SaveChangesAsync();
+        }
+    }
+}

@@ -1,0 +1,471 @@
+﻿using System.Net.Mail;
+using System.Text.RegularExpressions;
+using CRMFlorafern.api.Security;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
+using CRMFlorafern.infrastructure.data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CRMFlorafern.api.Controllers
+{
+    [ApiController]
+    [Route("api/[controller]")]
+    // Shop staff only. Every action below also needs a valid session token.
+    [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
+    public class CustomersController : ControllerBase
+    {
+        private static readonly Regex PhonePattern =
+            new(@"^[0-9+\-\s()]{7,30}$", RegexOptions.Compiled);
+
+        private static readonly string[] OccasionTypes =
+            { "Birthday", "Anniversary", "Other" };
+
+        private readonly CrmDbContext _context;
+
+        public CustomersController(CrmDbContext context)
+        {
+            _context = context;
+        }
+
+        // =========================================================
+        // GET: api/customers
+        // List with purchase count / total spent / last purchase
+        // =========================================================
+
+        [HttpGet]
+        public async Task<ActionResult<List<CustomerListItemDto>>> GetCustomers()
+        {
+            var customers = await _context.Customers
+                .AsNoTracking()
+                .OrderBy(c => c.LastName)
+                .ThenBy(c => c.FirstName)
+                .Select(c => new CustomerListItemDto
+                {
+                    CustomerId = c.CustomerId,
+                    FirstName = c.FirstName,
+                    LastName = c.LastName,
+                    ContactNumber = c.ContactNumber,
+                    Email = c.Email,
+                    Address = c.Address,
+                    IsActive = c.IsActive,
+                    LoyaltyPoints = c.LoyaltyPoints,
+                    OutstandingBalance = c.OutstandingBalance,
+
+                    PurchaseCount = _context.SalesTransactions
+                        .Count(s => s.CustomerId == c.CustomerId),
+
+                    TotalSpent = _context.SalesTransactions
+                        .Where(s => s.CustomerId == c.CustomerId)
+                        .Sum(s => (decimal?)s.TotalAmount) ?? 0m,
+
+                    LastPurchaseDate = _context.SalesTransactions
+                        .Where(s => s.CustomerId == c.CustomerId)
+                        .Max(s => (DateTime?)s.TransactionDate)
+                })
+                .ToListAsync();
+
+            return Ok(customers);
+        }
+
+        // =========================================================
+        // GET: api/customers/5
+        // Full profile
+        // =========================================================
+
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<CustomerDetailDto>> GetCustomer(int id)
+        {
+            if (id <= 0)
+                return BadRequest(new { message = "Invalid customer ID." });
+
+            var detail = await BuildDetailAsync(id);
+
+            if (detail == null)
+                return NotFound(new { message = "Customer not found." });
+
+            return Ok(detail);
+        }
+
+        // =========================================================
+        // POST: api/customers
+        // =========================================================
+
+        [HttpPost]
+        public async Task<ActionResult<CustomerDetailDto>> CreateCustomer(
+            [FromBody] CustomerSaveRequest request)
+        {
+            string? error = Validate(request);
+            if (error != null)
+                return BadRequest(new { message = error });
+
+            var customer = new Customer
+            {
+                CustomerId = 0,
+                IsActive = true,
+                CreatedAt = DateTime.UtcNow,
+                LoyaltyPoints = 0,
+                OutstandingBalance = 0m
+            };
+
+            ApplyProfile(customer, request);
+            ApplyPreference(customer, request);
+            SyncOccasions(customer, request);
+
+            _context.Customers.Add(customer);
+            await _context.SaveChangesAsync();
+
+            var detail = await BuildDetailAsync(customer.CustomerId);
+
+            return CreatedAtAction(
+                nameof(GetCustomer),
+                new { id = customer.CustomerId },
+                detail);
+        }
+
+        // =========================================================
+        // PUT: api/customers/5
+        // Update profile + preferences + occasions
+        // (points, balance, created date and active flag are NOT
+        //  taken from the client)
+        // =========================================================
+
+        [HttpPut("{id:int}")]
+        [SessionAuth(UserRole.Owner, UserRole.Manager)]   // Florists cannot edit
+        public async Task<ActionResult<CustomerDetailDto>> UpdateCustomer(
+            int id,
+            [FromBody] CustomerSaveRequest request)
+        {
+            if (id <= 0)
+                return BadRequest(new { message = "Invalid customer ID." });
+
+            string? error = Validate(request);
+            if (error != null)
+                return BadRequest(new { message = error });
+
+            var customer = await _context.Customers
+                .Include(c => c.Preference)
+                .Include(c => c.Occasions)
+                .FirstOrDefaultAsync(c => c.CustomerId == id);
+
+            if (customer == null)
+                return NotFound(new { message = "Customer not found." });
+
+            ApplyProfile(customer, request);
+            ApplyPreference(customer, request);
+            SyncOccasions(customer, request);
+
+            await _context.SaveChangesAsync();
+
+            return Ok(await BuildDetailAsync(id));
+        }
+
+        // =========================================================
+        // PUT: api/customers/5/status
+        // Activate / deactivate (replaces deleting in the UI)
+        // =========================================================
+
+        [HttpPut("{id:int}/status")]
+        [SessionAuth(UserRole.Owner, UserRole.Manager)]   // Florists cannot (de)activate
+        public async Task<IActionResult> SetStatus(
+            int id,
+            [FromBody] SetCustomerStatusRequest request)
+        {
+            if (id <= 0)
+                return BadRequest(new { message = "Invalid customer ID." });
+
+            var customer = await _context.Customers
+                .FirstOrDefaultAsync(c => c.CustomerId == id);
+
+            if (customer == null)
+                return NotFound(new { message = "Customer not found." });
+
+            customer.IsActive = request.IsActive;
+            await _context.SaveChangesAsync();
+
+            return NoContent();
+        }
+
+        // =========================================================
+        // DELETE: api/customers/5
+        // Kept from your original controller (no longer used by the
+        // WinForms UI, which now deactivates instead).
+        // =========================================================
+
+        [HttpDelete("{id:int}")]
+        [SessionAuth(UserRole.Owner, UserRole.Manager)]
+        public async Task<IActionResult> DeleteCustomer(int id)
+        {
+            if (id <= 0)
+                return BadRequest(new { message = "Invalid customer ID." });
+
+            var customer = await _context.Customers
+                .FirstOrDefaultAsync(c => c.CustomerId == id);
+
+            if (customer == null)
+                return NotFound(new { message = "Customer not found." });
+
+            if (customer.OutstandingBalance > 0)
+            {
+                return Conflict(new
+                {
+                    message = "This customer cannot be deleted because they have an outstanding balance."
+                });
+            }
+
+            bool hasSales = await _context.SalesTransactions
+                .AnyAsync(s => s.CustomerId == id);
+
+            if (hasSales)
+            {
+                return Conflict(new
+                {
+                    message = "This customer has sales history and cannot be permanently deleted. Deactivate them instead."
+                });
+            }
+
+            _context.Customers.Remove(customer);
+            await _context.SaveChangesAsync();
+
+            return NoContent();
+        }
+
+        // =========================================================
+        // HELPERS
+        // =========================================================
+
+        private async Task<CustomerDetailDto?> BuildDetailAsync(int id)
+        {
+            var customer = await _context.Customers
+                .AsNoTracking()
+                .Include(c => c.Preference)
+                .Include(c => c.Occasions)
+                .FirstOrDefaultAsync(c => c.CustomerId == id);
+
+            if (customer == null)
+                return null;
+
+            var sales = _context.SalesTransactions
+                .AsNoTracking()
+                .Where(s => s.CustomerId == id);
+
+            int purchaseCount = await sales.CountAsync();
+
+            decimal totalSpent = await sales
+                .SumAsync(s => (decimal?)s.TotalAmount) ?? 0m;
+
+            DateTime? lastPurchase = await sales
+                .MaxAsync(s => (DateTime?)s.TransactionDate);
+
+            var history = await sales
+                .Include(s => s.SalesDetails)
+                    .ThenInclude(d => d.Product)
+                .OrderByDescending(s => s.TransactionDate)
+                .ThenByDescending(s => s.SalesTransactionId)
+                .Take(50)
+                .ToListAsync();
+
+            var pref = customer.Preference;
+
+            return new CustomerDetailDto
+            {
+                CustomerId = customer.CustomerId,
+                FirstName = customer.FirstName,
+                LastName = customer.LastName,
+                ContactNumber = customer.ContactNumber,
+                Email = customer.Email,
+                Address = customer.Address,
+                IsActive = customer.IsActive,
+                CreatedAt = customer.CreatedAt,
+                LoyaltyPoints = customer.LoyaltyPoints,
+                OutstandingBalance = customer.OutstandingBalance,
+
+                PurchaseCount = purchaseCount,
+                TotalSpent = totalSpent,
+                LastPurchaseDate = lastPurchase,
+
+                PreferredFlowerTypes = pref?.PreferredFlowerTypes ?? string.Empty,
+                PreferredColors = pref?.PreferredColors ?? string.Empty,
+                ArrangementPreferences = pref?.ArrangementPreferences ?? string.Empty,
+                Notes = pref?.Notes ?? string.Empty,
+                MarketingConsent = pref?.MarketingConsent ?? false,
+                PrivacyConsent = pref?.PrivacyConsent ?? false,
+                ConsentDate = pref?.ConsentDate,
+
+                Occasions = customer.Occasions
+                    .OrderBy(o => o.OccasionType)
+                    .ThenBy(o => o.OccasionDate)
+                    .Select(o => new OccasionDto
+                    {
+                        OccasionId = o.CustomerOccasionId,
+                        OccasionType = o.OccasionType,
+                        PersonAssociated = o.PersonAssociated,
+                        OccasionDate = o.OccasionDate,
+                        ReminderEnabled = o.ReminderEnabled
+                    })
+                    .ToList(),
+
+                Purchases = history
+                    .Select(s => new PurchaseHistoryItemDto
+                    {
+                        SalesTransactionId = s.SalesTransactionId,
+                        TransactionDate = s.TransactionDate,
+                        TotalAmount = s.TotalAmount,
+                        AmountPaid = s.AmountPaid,
+                        RemainingBalance = s.RemainingBalance,
+                        PaymentStatus = s.PaymentStatus,
+                        PaymentMethod = s.PaymentMethod,
+                        Items = string.Join(", ", s.SalesDetails.Select(d =>
+                            $"{d.Quantity}\u00D7 {d.Product?.ProductName ?? "Item"}"))
+                    })
+                    .ToList()
+            };
+        }
+
+        private static string Clean(string? value) => (value ?? string.Empty).Trim();
+
+        private static string? CleanOrNull(string? value)
+        {
+            string v = Clean(value);
+            return v.Length == 0 ? null : v;
+        }
+
+        private static string NormalizeType(string? type)
+        {
+            string t = Clean(type);
+            return OccasionTypes.FirstOrDefault(
+                       x => x.Equals(t, StringComparison.OrdinalIgnoreCase))
+                   ?? "Other";
+        }
+
+        private static void ApplyProfile(Customer customer, CustomerSaveRequest r)
+        {
+            customer.FirstName = Clean(r.FirstName);
+            customer.LastName = Clean(r.LastName);
+            customer.ContactNumber = Clean(r.ContactNumber);
+            customer.Email = Clean(r.Email);
+            customer.Address = Clean(r.Address);
+        }
+
+        private static void ApplyPreference(Customer customer, CustomerSaveRequest r)
+        {
+            var pref = customer.Preference;
+
+            if (pref == null)
+            {
+                pref = new CustomerPreference();
+                customer.Preference = pref;
+            }
+
+            bool hadConsent = pref.PrivacyConsent;
+
+            pref.PreferredFlowerTypes = Clean(r.PreferredFlowerTypes);
+            pref.PreferredColors = Clean(r.PreferredColors);
+            pref.ArrangementPreferences = Clean(r.ArrangementPreferences);
+            pref.Notes = Clean(r.Notes);
+            pref.MarketingConsent = r.MarketingConsent;
+            pref.PrivacyConsent = r.PrivacyConsent;
+
+            // Only stamp the date when consent is first given
+            // (the old form reset it on every save).
+            if (r.PrivacyConsent && (!hadConsent || pref.ConsentDate == null))
+                pref.ConsentDate = DateTime.UtcNow;
+        }
+
+        private void SyncOccasions(Customer customer, CustomerSaveRequest r)
+        {
+            var incoming = r.Occasions ?? new List<OccasionDto>();
+
+            var keepIds = incoming
+                .Where(o => o.OccasionId > 0)
+                .Select(o => o.OccasionId)
+                .ToHashSet();
+
+            // Remove occasions the client no longer sends
+            var toRemove = customer.Occasions
+                .Where(o => !keepIds.Contains(o.CustomerOccasionId))
+                .ToList();
+
+            if (toRemove.Count > 0)
+                _context.CustomerOccasions.RemoveRange(toRemove);
+
+            // Update existing / add new
+            foreach (var dto in incoming)
+            {
+                var existing = dto.OccasionId > 0
+                    ? customer.Occasions.FirstOrDefault(
+                        o => o.CustomerOccasionId == dto.OccasionId)
+                    : null;
+
+                if (existing == null)
+                {
+                    customer.Occasions.Add(new CustomerOccasion
+                    {
+                        OccasionType = NormalizeType(dto.OccasionType),
+                        PersonAssociated = CleanOrNull(dto.PersonAssociated),
+                        OccasionDate = dto.OccasionDate.Date,
+                        ReminderEnabled = dto.ReminderEnabled
+                    });
+                }
+                else
+                {
+                    existing.OccasionType = NormalizeType(dto.OccasionType);
+                    existing.PersonAssociated = CleanOrNull(dto.PersonAssociated);
+                    existing.OccasionDate = dto.OccasionDate.Date;
+                    existing.ReminderEnabled = dto.ReminderEnabled;
+                }
+            }
+        }
+
+        private static string? Validate(CustomerSaveRequest? r)
+        {
+            if (r == null)
+                return "Customer information is required.";
+
+            string first = Clean(r.FirstName);
+            string last = Clean(r.LastName);
+            string contact = Clean(r.ContactNumber);
+            string email = Clean(r.Email);
+
+            if (first.Length == 0) return "First name is required.";
+            if (first.Length > 100) return "First name must be 100 characters or fewer.";
+
+            if (last.Length == 0) return "Last name is required.";
+            if (last.Length > 100) return "Last name must be 100 characters or fewer.";
+
+            if (contact.Length == 0) return "Contact number is required.";
+            if (!PhonePattern.IsMatch(contact) || contact.Count(char.IsDigit) < 7)
+                return "Please enter a valid contact number.";
+
+            if (email.Length > 0)
+            {
+                if (email.Length > 150)
+                    return "Email must be 150 characters or fewer.";
+
+                if (!MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
+                    return "Please enter a valid email address.";
+            }
+
+            if (Clean(r.Address).Length > 300) return "Address must be 300 characters or fewer.";
+            if (Clean(r.PreferredFlowerTypes).Length > 500) return "Preferred flower types are too long.";
+            if (Clean(r.PreferredColors).Length > 300) return "Preferred colors are too long.";
+            if (Clean(r.ArrangementPreferences).Length > 500) return "Preferred arrangements are too long.";
+            if (Clean(r.Notes).Length > 1000) return "Notes must be 1000 characters or fewer.";
+
+            if (!r.PrivacyConsent)
+                return "Data / privacy consent is required before saving customer information.";
+
+            foreach (var o in r.Occasions ?? new List<OccasionDto>())
+            {
+                if (o.OccasionDate.Year < 1900 || o.OccasionDate.Year > 2100)
+                    return "One of the occasion dates is not valid.";
+
+                if (Clean(o.PersonAssociated).Length > 150)
+                    return "Occasion person names must be 150 characters or fewer.";
+            }
+
+            return null;
+        }
+    }
+}

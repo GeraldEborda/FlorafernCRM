@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+	<TargetFramework>net10.0</TargetFramework>
+	<Nullable>enable</Nullable>
+	<UseWindowsForms>false</UseWindowsForms>
+	<ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <PropertyGroup>
+	<AssemblyName>CRMFlorafern.domain</AssemblyName>
+	<RootNamespace>CRMFlorafern.domain</RootNamespace>
+  </PropertyGroup>
+
+</Project>

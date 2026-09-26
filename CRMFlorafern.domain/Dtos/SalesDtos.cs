@@ -1,0 +1,97 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace CRMFlorafern.domain.Dtos;
+
+// Place in: CRMFlorafern.domain/Dtos/SalesDtos.cs
+// NOTE: CreateSaleRequest now lives here. Delete the old CreateSaleRequest / CreateSaleItemRequest
+// classes from the old SalesController.cs and the old SaleItemRequest from SalesForm.cs
+// (both files are replaced by the new versions, so this happens automatically).
+
+public class ProductDto
+{
+    public int ProductId { get; set; }
+    public string ProductCode { get; set; } = string.Empty;
+    public string ProductName { get; set; } = string.Empty;
+    public decimal UnitPrice { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>One row of the Sales Transactions grid.</summary>
+public class SaleListItemDto
+{
+    public int SalesTransactionId { get; set; }
+    public DateTime TransactionDate { get; set; }
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string Items { get; set; } = string.Empty;
+    public decimal Subtotal { get; set; }
+    public decimal Discount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public decimal AmountPaid { get; set; }
+    public decimal RemainingBalance { get; set; }
+    public string PaymentStatus { get; set; } = string.Empty;
+    public string PaymentMethod { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public string Reference => $"TXN-{SalesTransactionId:D6}";
+
+    /// <summary>Every ₱100 spent = 1 loyalty point.</summary>
+    [JsonIgnore]
+    public int PointsEarned => (int)Math.Floor(TotalAmount / 100m);
+}
+
+public class CreateSaleRequest
+{
+    public int CustomerId { get; set; }
+
+    /// <summary>Cash, GCash, PayMaya or Card.</summary>
+    public string? PaymentMethod { get; set; }
+
+    /// <summary>How much the customer pays now (0 = credit, less than total = partial).</summary>
+    public decimal AmountPaid { get; set; }
+
+    /// <summary>0 or a multiple of 100. Each point is worth ₱1 off.</summary>
+    public int PointsToRedeem { get; set; }
+
+    public List<CreateSaleItemRequest> Items { get; set; } = new();
+}
+
+public class CreateSaleItemRequest
+{
+    public int ProductId { get; set; }
+    public int Quantity { get; set; }
+}
+
+public class SaleReceiptDto
+{
+    public int SalesTransactionId { get; set; }
+    public DateTime TransactionDate { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string PaymentMethod { get; set; } = string.Empty;
+    public string PaymentStatus { get; set; } = string.Empty;
+
+    public decimal Subtotal { get; set; }
+    public decimal PointsDiscount { get; set; }
+    public decimal TotalAmount { get; set; }
+    public decimal AmountPaid { get; set; }
+    public decimal RemainingBalance { get; set; }
+
+    public int PointsEarned { get; set; }
+    public int PointsRedeemed { get; set; }
+    public int NewPointsBalance { get; set; }
+
+    public List<ReceiptLineDto> Lines { get; set; } = new();
+
+    [JsonIgnore]
+    public string Reference => $"TXN-{SalesTransactionId:D6}";
+}
+
+public class ReceiptLineDto
+{
+    public string Name { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal Subtotal { get; set; }
+}

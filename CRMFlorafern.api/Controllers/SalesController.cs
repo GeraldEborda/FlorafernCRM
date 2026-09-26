@@ -1,0 +1,294 @@
+﻿using CRMFlorafern.api.Security;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
+using CRMFlorafern.infrastructure.data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CRMFlorafern.api.Controllers
+{
+    /// <summary>
+    /// Sales transactions. Place in: CRMFlorafern.api/Controllers/SalesController.cs (replaces the old one).
+    /// </summary>
+    [ApiController]
+    [Route("api/[controller]")]
+    [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
+    public class SalesController : ControllerBase
+    {
+        private static readonly string[] PaymentMethods = { "Cash", "GCash", "PayMaya", "Card" };
+
+        private readonly CrmDbContext _context;
+
+        public SalesController(CrmDbContext context)
+        {
+            _context = context;
+        }
+
+        // =========================================================
+        // GET: api/sales  (newest first)
+        // =========================================================
+
+        [HttpGet]
+        public async Task<ActionResult<List<SaleListItemDto>>> GetSales()
+        {
+            var sales = await _context.SalesTransactions
+                .AsNoTracking()
+                .Include(s => s.SalesDetails)
+                    .ThenInclude(d => d.Product)
+                .OrderByDescending(s => s.TransactionDate)
+                .ThenByDescending(s => s.SalesTransactionId)
+                .Take(2000)
+                .ToListAsync();
+
+            var names = await LoadCustomerNamesAsync(sales.Select(s => s.CustomerId));
+
+            return Ok(sales.Select(s => ToListItem(s, names)).ToList());
+        }
+
+        // =========================================================
+        // GET: api/sales/5
+        // =========================================================
+
+        [HttpGet("{id:int}")]
+        public async Task<ActionResult<SaleListItemDto>> GetSale(int id)
+        {
+            var sale = await _context.SalesTransactions
+                .AsNoTracking()
+                .Include(s => s.SalesDetails)
+                    .ThenInclude(d => d.Product)
+                .FirstOrDefaultAsync(s => s.SalesTransactionId == id);
+
+            if (sale == null)
+                return NotFound(new { message = "Sale not found." });
+
+            var names = await LoadCustomerNamesAsync(new[] { sale.CustomerId });
+
+            return Ok(ToListItem(sale, names));
+        }
+
+        // =========================================================
+        // POST: api/sales
+        // =========================================================
+
+        [HttpPost]
+        public async Task<ActionResult<SaleReceiptDto>> CreateSale([FromBody] CreateSaleRequest request)
+        {
+            if (request == null)
+                return Bad("Sale information is required.");
+
+            if (request.CustomerId <= 0)
+                return Bad("Please select a customer.");
+
+            if (request.Items == null || request.Items.Count == 0)
+                return Bad("Add at least one product.");
+
+            if (request.Items.Any(i => i.Quantity <= 0 || i.Quantity > 999))
+                return Bad("Quantity must be between 1 and 999.");
+
+            string? method = NormalizeMethod(request.PaymentMethod);
+            if (method == null)
+                return Bad("Choose a payment method: Cash, GCash, PayMaya or Card.");
+
+            var customer = await _context.Customers
+                .FirstOrDefaultAsync(c => c.CustomerId == request.CustomerId);
+
+            if (customer == null)
+                return Bad("Customer not found.");
+
+            if (!customer.IsActive)
+                return Bad("This customer is inactive. Reactivate them before recording a sale.");
+
+            // Merge duplicate product lines
+            var wanted = request.Items
+                .GroupBy(i => i.ProductId)
+                .Select(g => new { ProductId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+                .ToList();
+
+            var ids = wanted.Select(w => w.ProductId).ToList();
+
+            var products = await _context.Products
+                .Where(p => ids.Contains(p.ProductId))
+                .ToListAsync();
+
+            if (products.Count != ids.Count)
+                return Bad("One or more products were not found.");
+
+            if (products.Any(p => !p.IsActive))
+                return Bad("One or more products are no longer available.");
+
+            var details = new List<SalesDetail>();
+            var lines = new List<ReceiptLineDto>();
+            decimal subtotal = 0m;
+
+            foreach (var w in wanted)
+            {
+                var product = products.First(p => p.ProductId == w.ProductId);
+                decimal lineTotal = product.UnitPrice * w.Quantity;
+
+                subtotal += lineTotal;
+
+                details.Add(new SalesDetail
+                {
+                    ProductId = product.ProductId,
+                    Quantity = w.Quantity,
+                    UnitPrice = product.UnitPrice,
+                    Discount = 0m,
+                    Subtotal = lineTotal
+                });
+
+                lines.Add(new ReceiptLineDto
+                {
+                    Name = product.ProductName,
+                    Quantity = w.Quantity,
+                    UnitPrice = product.UnitPrice,
+                    Subtotal = lineTotal
+                });
+            }
+
+            // ---- loyalty redemption (1 point = ₱1, multiples of 100) ----
+
+            int redeem = request.PointsToRedeem;
+
+            if (redeem < 0 || redeem % 100 != 0)
+                return Bad("Points can only be redeemed in multiples of 100.");
+
+            if (redeem > customer.LoyaltyPoints)
+                return Bad("The customer does not have enough loyalty points.");
+
+            decimal pointsDiscount = redeem;
+
+            if (pointsDiscount > subtotal)
+                return Bad("The points discount cannot be more than the order subtotal.");
+
+            decimal total = subtotal - pointsDiscount;
+
+            // ---- payment ----
+
+            decimal paid = request.AmountPaid;
+
+            if (paid < 0m)
+                return Bad("Amount paid cannot be negative.");
+
+            if (paid > total)
+                return Bad("Amount paid cannot be more than the total.");
+
+            decimal remaining = total - paid;
+
+            string status = remaining == 0m
+                ? "Fully Paid"
+                : paid > 0m
+                    ? "Partial"
+                    : "Credit";
+
+            int earned = (int)Math.Floor(total / 100m);
+
+            var transaction = new SalesTransaction
+            {
+                CustomerId = customer.CustomerId,
+                TransactionDate = DateTime.UtcNow,
+                Subtotal = subtotal,
+                Discount = pointsDiscount,
+                TotalAmount = total,
+                AmountPaid = paid,
+                RemainingBalance = remaining,
+                PaymentStatus = status,
+                PaymentMethod = method,
+                SalesDetails = details
+            };
+
+            _context.SalesTransactions.Add(transaction);
+
+            customer.OutstandingBalance += remaining;
+            customer.LoyaltyPoints += earned - redeem;
+
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                return StatusCode(500, new
+                {
+                    message = "The sale could not be saved. Please try again."
+                });
+            }
+
+            var receipt = new SaleReceiptDto
+            {
+                SalesTransactionId = transaction.SalesTransactionId,
+                TransactionDate = transaction.TransactionDate,
+                CustomerName = $"{customer.FirstName} {customer.LastName}".Trim(),
+                PaymentMethod = method,
+                PaymentStatus = status,
+                Subtotal = subtotal,
+                PointsDiscount = pointsDiscount,
+                TotalAmount = total,
+                AmountPaid = paid,
+                RemainingBalance = remaining,
+                PointsEarned = earned,
+                PointsRedeemed = redeem,
+                NewPointsBalance = customer.LoyaltyPoints,
+                Lines = lines
+            };
+
+            return CreatedAtAction(
+                nameof(GetSale),
+                new { id = transaction.SalesTransactionId },
+                receipt);
+        }
+
+        // =========================================================
+        // HELPERS
+        // =========================================================
+
+        private BadRequestObjectResult Bad(string message) =>
+            BadRequest(new { message });
+
+        private static string? NormalizeMethod(string? method)
+        {
+            string m = (method ?? string.Empty).Trim();
+
+            if (m.Equals("Maya", StringComparison.OrdinalIgnoreCase))
+                return "PayMaya";
+
+            return PaymentMethods.FirstOrDefault(
+                x => x.Equals(m, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private async Task<Dictionary<int, string>> LoadCustomerNamesAsync(IEnumerable<int> customerIds)
+        {
+            var ids = customerIds.Distinct().ToList();
+
+            var rows = await _context.Customers
+                .AsNoTracking()
+                .Where(c => ids.Contains(c.CustomerId))
+                .Select(c => new { c.CustomerId, c.FirstName, c.LastName })
+                .ToListAsync();
+
+            return rows.ToDictionary(
+                r => r.CustomerId,
+                r => $"{r.FirstName} {r.LastName}".Trim());
+        }
+
+        private static SaleListItemDto ToListItem(SalesTransaction s, Dictionary<int, string> names)
+        {
+            return new SaleListItemDto
+            {
+                SalesTransactionId = s.SalesTransactionId,
+                TransactionDate = s.TransactionDate,
+                CustomerId = s.CustomerId,
+                CustomerName = names.TryGetValue(s.CustomerId, out var name) ? name : "Customer",
+                Items = string.Join(", ", s.SalesDetails.Select(d =>
+                    $"{d.Quantity}\u00D7 {d.Product?.ProductName ?? "Item"}")),
+                Subtotal = s.Subtotal,
+                Discount = s.Discount,
+                TotalAmount = s.TotalAmount,
+                AmountPaid = s.AmountPaid,
+                RemainingBalance = s.RemainingBalance,
+                PaymentStatus = s.PaymentStatus,
+                PaymentMethod = s.PaymentMethod
+            };
+        }
+    }
+}

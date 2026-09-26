@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="CRMFlorafern.api/CRMFlorafern.api.csproj" />
+  <Project Path="CRMFlorafern.domain/CRMFlorafern.domain.csproj" />
+  <Project Path="CRMFlorafern.infrastructure/CRMFlorafern.infrastructure.csproj" />
+  <Project Path="CRMFlorafern/CRMFlorafern.winforms.csproj" />
+</Solution>

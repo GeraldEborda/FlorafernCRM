@@ -1,0 +1,35 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace CRMFlorafern.domain.Entities
+{
+    public class SalesTransaction
+    {
+        public int SalesTransactionId { get; set; }
+
+        public int CustomerId { get; set; }
+
+        public DateTime TransactionDate { get; set; } = DateTime.UtcNow;
+
+        public decimal Subtotal { get; set; }
+
+        public decimal Discount { get; set; }
+
+        public decimal TotalAmount { get; set; }
+
+        public decimal AmountPaid { get; set; }
+
+        public decimal RemainingBalance { get; set; }
+
+        public string PaymentStatus { get; set; } = "Fully Paid";
+
+        // Payment method for this transaction (Cash, GCash, Maya, Card, etc.)
+        public string PaymentMethod { get; set; } = "Cash";
+
+        public Customer? Customer { get; set; }
+
+        public ICollection<SalesDetail> SalesDetails { get; set; }
+            = new List<SalesDetail>();
+    }
+}

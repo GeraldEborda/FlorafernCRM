@@ -1,0 +1,6 @@
+@CRMFlorafern.api_HostAddress = 
+
+GET {{CRMFlorafern.api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

@@ -1,0 +1,143 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading.Tasks;
+
+namespace CRMFlorafern.Services
+{
+    public class ApiResult
+    {
+        public bool Success { get; set; }
+        public string Message { get; set; } = string.Empty;
+    }
+
+    public class ApiResult<T> : ApiResult
+    {
+        public T? Data { get; set; }
+    }
+
+    /// <summary>
+    /// One place that sends a request to the API and turns the answer (or the error)
+    /// into an ApiResult. Every service (customers, dashboard, sales...) uses it.
+    /// Place in: CRMFlorafern.winforms/Services/ApiCall.cs
+    /// </summary>
+    public static class ApiCall
+    {
+        public static async Task<ApiResult<T>> SendAsync<T>(Func<Task<HttpResponseMessage>> call)
+        {
+            try
+            {
+                using HttpResponseMessage response = await call();
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    return new ApiResult<T>
+                    {
+                        Success = false,
+                        Message = await ReadErrorAsync(response)
+                    };
+                }
+
+                T? data = default;
+
+                // "object" is used for calls that return no body (e.g. a status change).
+                if (typeof(T) != typeof(object))
+                    data = await response.Content.ReadFromJsonAsync<T>();
+
+                return new ApiResult<T> { Success = true, Data = data };
+            }
+            catch (HttpRequestException ex)
+            {
+                return new ApiResult<T>
+                {
+                    Success = false,
+                    Message =
+                        "Unable to reach the Florafern CRM API. " +
+                        "Please make sure it is running.\n\n" + ex.Message
+                };
+            }
+            catch (TaskCanceledException)
+            {
+                return new ApiResult<T>
+                {
+                    Success = false,
+                    Message = "The request timed out. Please try again."
+                };
+            }
+            catch (JsonException ex)
+            {
+                return new ApiResult<T>
+                {
+                    Success = false,
+                    Message = "The server sent a response the app could not read.\n\n" + ex.Message
+                };
+            }
+        }
+
+        private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
+        {
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                return "Your session has expired. Please sign in again.";
+
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                return "Your account does not have permission to do that.";
+
+            string body = await response.Content.ReadAsStringAsync();
+
+            if (!string.IsNullOrWhiteSpace(body))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    var root = doc.RootElement;
+
+                    if (root.ValueKind == JsonValueKind.Object)
+                    {
+                        if (root.TryGetProperty("message", out var msg) &&
+                            msg.ValueKind == JsonValueKind.String)
+                        {
+                            return msg.GetString() ?? string.Empty;
+                        }
+
+                        if (root.TryGetProperty("errors", out var errors) &&
+                            errors.ValueKind == JsonValueKind.Object)
+                        {
+                            var lines = new List<string>();
+
+                            foreach (var prop in errors.EnumerateObject())
+                            {
+                                if (prop.Value.ValueKind != JsonValueKind.Array)
+                                    continue;
+
+                                foreach (var item in prop.Value.EnumerateArray())
+                                {
+                                    string? text = item.GetString();
+                                    if (!string.IsNullOrWhiteSpace(text))
+                                        lines.Add(text);
+                                }
+                            }
+
+                            if (lines.Count > 0)
+                                return string.Join("\n", lines);
+                        }
+
+                        if (root.TryGetProperty("title", out var title) &&
+                            title.ValueKind == JsonValueKind.String)
+                        {
+                            return title.GetString() ?? string.Empty;
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    // fall through to the generic message
+                }
+            }
+
+            return $"The server returned {(int)response.StatusCode} {response.ReasonPhrase}.";
+        }
+    }
+}

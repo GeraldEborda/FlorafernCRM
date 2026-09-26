@@ -1,0 +1,235 @@
+﻿using CRMFlorafern.api.Security;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
+using CRMFlorafern.infrastructure.data;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CRMFlorafern.api.Controllers;
+
+/// <summary>
+/// Occasions &amp; Reminders: birthdays and anniversaries with their next date and reminder status.
+/// Place in: CRMFlorafern.api/Controllers/OccasionsController.cs
+/// </summary>
+[ApiController]
+[Route("api/occasions")]
+[SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
+public class OccasionsController : ControllerBase
+{
+    private readonly CrmDbContext _db;
+
+    public OccasionsController(CrmDbContext db)
+    {
+        _db = db;
+    }
+
+    // =============================================================
+    // GET: api/occasions   (all occasions of active customers, soonest first)
+    // =============================================================
+
+    [HttpGet]
+    public async Task<ActionResult<List<OccasionReminderDto>>> GetAll()
+    {
+        DateTime today = DateTime.Today;
+
+        var rows = await (
+            from o in _db.CustomerOccasions.AsNoTracking()
+            join c in _db.Customers.AsNoTracking() on o.CustomerId equals c.CustomerId
+            where c.IsActive
+            select new
+            {
+                o.CustomerOccasionId,
+                o.CustomerId,
+                o.OccasionType,
+                o.PersonAssociated,
+                o.OccasionDate,
+                o.ReminderEnabled,
+                c.FirstName,
+                c.LastName,
+                c.ContactNumber
+            })
+            .ToListAsync();
+
+        var sent = await _db.Notifications
+            .AsNoTracking()
+            .Where(n => n.Status == "sent" && n.DedupeKey != null && n.DedupeKey.StartsWith("occ:"))
+            .Select(n => new { n.DedupeKey, n.SentAt })
+            .ToListAsync();
+
+        var sentMap = sent
+            .GroupBy(s => s.DedupeKey!)
+            .ToDictionary(g => g.Key, g => g.Max(x => x.SentAt));
+
+        var list = rows
+            .Select(r =>
+            {
+                DateTime next = ReminderHelpers.NextOccurrence(r.OccasionDate, today);
+                string key = $"occ:{r.CustomerOccasionId}:{next.Year}";
+                bool isSent = sentMap.TryGetValue(key, out var sentAt);
+
+                return new OccasionReminderDto
+                {
+                    CustomerOccasionId = r.CustomerOccasionId,
+                    CustomerId = r.CustomerId,
+                    CustomerName = $"{r.FirstName} {r.LastName}".Trim(),
+                    ContactNumber = r.ContactNumber ?? string.Empty,
+                    OccasionType = r.OccasionType,
+                    PersonAssociated = r.PersonAssociated,
+                    OccasionDate = r.OccasionDate,
+                    NextDate = next,
+                    DaysAway = (next - today).Days,
+                    ReminderEnabled = r.ReminderEnabled,
+                    ReminderSent = isSent,
+                    ReminderSentAt = isSent ? sentAt : null
+                };
+            })
+            .OrderBy(o => o.DaysAway)
+            .ThenBy(o => o.CustomerName)
+            .ToList();
+
+        return Ok(list);
+    }
+
+    // =============================================================
+    // POST: api/occasions/5/reminder   (record that a reminder was sent)
+    // =============================================================
+
+    [HttpPost("{id:int}/reminder")]
+    public async Task<ActionResult<NotificationDto>> SendReminder(
+        int id,
+        [FromBody] SendReminderRequest? request)
+    {
+        var occasion = await _db.CustomerOccasions
+            .FirstOrDefaultAsync(o => o.CustomerOccasionId == id);
+
+        if (occasion == null)
+            return NotFound(new { message = "Occasion not found." });
+
+        var customer = await _db.Customers
+            .FirstOrDefaultAsync(c => c.CustomerId == occasion.CustomerId);
+
+        if (customer == null)
+            return NotFound(new { message = "Customer not found." });
+
+        DateTime today = DateTime.Today;
+        DateTime next = ReminderHelpers.NextOccurrence(occasion.OccasionDate, today);
+        string key = $"occ:{id}:{next.Year}";
+
+        var existing = await _db.Notifications.FirstOrDefaultAsync(n => n.DedupeKey == key);
+
+        if (existing != null && existing.Status == "sent")
+            return Conflict(new { message = "A reminder was already sent for this occasion." });
+
+        string message = (request?.Message ?? string.Empty).Trim();
+
+        if (message.Length == 0)
+            message = ReminderHelpers.DefaultMessage(customer.FirstName, occasion.OccasionType);
+
+        if (message.Length > 500)
+            return BadRequest(new { message = "The message must be 500 characters or fewer." });
+
+        if (existing == null)
+        {
+            string type = ReminderHelpers.NotificationType(occasion.OccasionType);
+            int days = (next - today).Days;
+
+            existing = new Notification
+            {
+                Type = type,
+                Title = $"Upcoming {type}",
+                CustomerId = customer.CustomerId,
+                CustomerOccasionId = occasion.CustomerOccasionId,
+                DedupeKey = key,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            existing.Message = ReminderHelpers.DescribeOccasion(
+                $"{customer.FirstName} {customer.LastName}".Trim(),
+                occasion.PersonAssociated, occasion.OccasionType, next, days);
+
+            _db.Notifications.Add(existing);
+        }
+
+        // The text that was sent is kept in the notification (history).
+        existing.Message = message;
+        existing.Status = "sent";
+        existing.SentAt = DateTime.UtcNow;
+        existing.IsRead = true;
+        existing.SentByUserId = HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int userId
+            ? userId
+            : null;
+
+        await _db.SaveChangesAsync();
+
+        return Ok(ReminderHelpers.ToDto(existing));
+    }
+}
+
+/// <summary>Small helpers shared by the occasion and notification controllers.</summary>
+internal static class ReminderHelpers
+{
+    /// <summary>Next time a yearly occasion happens, counting today.</summary>
+    public static DateTime NextOccurrence(DateTime date, DateTime today)
+    {
+        int day = Math.Min(date.Day, DateTime.DaysInMonth(today.Year, date.Month));
+        var next = new DateTime(today.Year, date.Month, day);
+
+        if (next < today)
+        {
+            int year = today.Year + 1;
+            day = Math.Min(date.Day, DateTime.DaysInMonth(year, date.Month));
+            next = new DateTime(year, date.Month, day);
+        }
+
+        return next;
+    }
+
+    public static string NotificationType(string occasionType)
+    {
+        if (string.Equals(occasionType, "Birthday", StringComparison.OrdinalIgnoreCase)) return "Birthday";
+        if (string.Equals(occasionType, "Anniversary", StringComparison.OrdinalIgnoreCase)) return "Anniversary";
+        return "System";
+    }
+
+    public static string DaysText(int days) =>
+        days <= 0 ? "today" : days == 1 ? "tomorrow" : $"{days} days away";
+
+    public static string DescribeOccasion(
+        string customerName, string? person, string occasionType, DateTime next, int days)
+    {
+        if (string.Equals(occasionType, "Anniversary", StringComparison.OrdinalIgnoreCase))
+        {
+            string who = string.IsNullOrWhiteSpace(person) ? customerName : person.Trim();
+            return $"{who} anniversary on {next:MMMM d} ({DaysText(days)}).";
+        }
+
+        return $"{customerName} has a {occasionType.ToLowerInvariant()} on {next:MMMM d} ({DaysText(days)}).";
+    }
+
+    public static string DefaultMessage(string firstName, string occasionType)
+    {
+        if (string.Equals(occasionType, "Anniversary", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Hi {firstName}! Wishing you a happy anniversary from all of us at Florafern. " +
+                   "We can prepare a special arrangement for the day - order 3 days ahead for guaranteed delivery.";
+        }
+
+        return $"Hi {firstName}! Happy early birthday from all of us at Florafern. " +
+               "Order a fresh bouquet 3 days ahead and we will deliver it on the day.";
+    }
+
+    public static NotificationDto ToDto(Notification n) => new()
+    {
+        NotificationId = n.NotificationId,
+        Type = n.Type,
+        Title = n.Title,
+        Message = n.Message,
+        Status = n.Status,
+        CustomerId = n.CustomerId,
+        CustomerOccasionId = n.CustomerOccasionId,
+        IsRead = n.IsRead,
+        CreatedAt = n.CreatedAt,
+        SentAt = n.SentAt
+    };
+}
