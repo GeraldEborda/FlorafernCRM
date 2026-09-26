@@ -1,6 +1,0 @@
-<Solution>
-  <Project Path="ERPFlorafern.api/CRMFlorafern.api.csproj" />
-  <Project Path="ERPFlorafern.domain/CRMFlorafern.domain.csproj" />
-  <Project Path="ERPFlorafern.infrastructure/CRMFlorafern.infrastructure.csproj" />
-  <Project Path="ERPFlorafern/CRMFlorafern.winforms.csproj" />
-</Solution>
