@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -51,8 +52,14 @@ namespace CRMFlorafern
 
         private int _lastWidth;
 
+        private readonly ApiClient _api;
+
+        /// <summary>Asks MainForm to open another module (e.g. "Customers") when a tile, card or row is clicked.</summary>
+        public event Action<string>? NavigateToModule;
+
         public BusinessIntelligenceForm(ApiClient api, SessionContext session)
         {
+            _api = api;
             _service = new BusinessIntelligenceService(api);
             _session = session;
 
@@ -146,9 +153,15 @@ namespace CRMFlorafern
                 pnlScroll.Controls.Add(tile);
             }
 
-            // Clicking "At-Risk Customers" jumps straight to the matching retention action below.
-            _tiles[6].Cursor = Cursors.Hand;
-            _tiles[6].Click += (_, _) => JumpToAction("win-back");
+            // Tiles open the screen behind the number. "At-Risk Customers" jumps to its retention action below.
+            LinkToModule(_tiles[0], "Sales Transactions");
+            LinkToModule(_tiles[1], "Sales Transactions");
+            LinkToModule(_tiles[2], "Sales Transactions");
+            LinkToModule(_tiles[3], "Customers");
+            LinkToModule(_tiles[4], "Customers");
+            LinkToModule(_tiles[5], "Customers");
+            PageKit.MakeClickable(_tiles[6], "Show the win-back action", () => JumpToAction("win-back"));
+            LinkToModule(_tiles[7], "Reports");
 
             // ---- chart + list cards ----
 
@@ -161,6 +174,11 @@ namespace CRMFlorafern
 
             foreach (var card in new[] { cardRevenue, cardSegments, cardProducts, cardPayments })
                 pnlScroll.Controls.Add(card);
+
+            // Cards open the matching screen; segment rows start a campaign (see FillSegments).
+            LinkToModule(cardRevenue, "Reports");
+            LinkToModule(cardProducts, "Products");
+            LinkToModule(cardPayments, "Sales Transactions");
 
             lblActionsTitle.Text = "Recommended Retention Actions";
             lblActionsTitle.Font = FloraTheme.Heading(15F);
@@ -353,7 +371,7 @@ namespace CRMFlorafern
             {
                 (Color fill, Color fore) = SegmentColors(s.Name);
 
-                AddRow(cardSegments, _segmentRows, new ListRow
+                var row = new ListRow
                 {
                     LeadText = s.Customers.ToString(),
                     LeadFill = fill,
@@ -362,7 +380,12 @@ namespace CRMFlorafern
                     Subtitle = s.Description,
                     RightText = $"{s.RevenueSharePercent:0}% of revenue",
                     Progress = (float)(s.RevenueSharePercent / 100.0)
-                });
+                };
+
+                string segment = s.Name;
+                PageKit.MakeClickable(row, $"Start a marketing campaign for {segment}", async () => await StartCampaignAsync(segment));
+
+                AddRow(cardSegments, _segmentRows, row);
             }
         }
 
@@ -375,7 +398,7 @@ namespace CRMFlorafern
 
             foreach (var p in products.Take(6))
             {
-                AddRow(cardProducts, _productRows, new ListRow
+                var row = new ListRow
                 {
                     LeadText = rank.ToString(),
                     LeadRound = true,
@@ -383,7 +406,9 @@ namespace CRMFlorafern
                     Subtitle = $"{p.Quantity:N0} sold",
                     RightText = FloraTheme.Money(p.Revenue),
                     Progress = max > 0 ? (float)(p.Revenue / max) : 0f
-                });
+                };
+
+                AddRow(cardProducts, _productRows, row);
 
                 rank++;
             }
@@ -395,14 +420,16 @@ namespace CRMFlorafern
 
             foreach (var p in payments.Take(6))
             {
-                AddRow(cardPayments, _paymentRows, new ListRow
+                var row = new ListRow
                 {
                     LeadText = p.Count.ToString(),
                     Title = p.Method,
                     Subtitle = $"{p.Count:N0} transactions {FloraTheme.Bullet} {FloraTheme.Money(p.Amount)}",
                     RightText = $"{p.SharePercent:0}%",
                     Progress = (float)(p.SharePercent / 100.0)
-                });
+                };
+
+                AddRow(cardPayments, _paymentRows, row);
             }
         }
 
@@ -419,6 +446,33 @@ namespace CRMFlorafern
         // =========================================================
         // RETENTION ACTION CARDS
         // =========================================================
+
+        private void LinkToModule(Control target, string moduleLabel) =>
+            PageKit.MakeClickable(target, $"Open {moduleLabel}", () => NavigateToModule?.Invoke(moduleLabel));
+
+        /// <summary>
+        /// Opens a new campaign with this segment as its audience; after saving, shows Marketing Campaigns.
+        /// Campaigns need the Actions feature, which every plan with Business Intelligence includes.
+        /// </summary>
+        private async Task StartCampaignAsync(string segment)
+        {
+            if (!PlanGate.Allow(this, _session, Feature.Actions, "Marketing campaigns"))
+                return;
+
+            var campaigns = new CampaignService(_api);
+            var audiences = await campaigns.GetAudiencesAsync();
+
+            if (!audiences.Success || audiences.Data == null)
+            {
+                MessageBox.Show(this, audiences.Message, "Unable to start a campaign", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            using var dialog = new CampaignEditForm(campaigns, audiences.Data, presetAudience: segment);
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                NavigateToModule?.Invoke("Marketing Campaigns");
+        }
 
         private void JumpToAction(string key)
         {

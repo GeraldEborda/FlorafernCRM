@@ -160,8 +160,14 @@ namespace CRMFlorafern
             }
 
             // Clickable tiles: jump straight to the module they summarize.
+            MakeTileClickable(_tiles[0], "Customers");
+            MakeTileClickable(_tiles[1], "Customers");
+            MakeTileClickable(_tiles[2], "Sales Transactions");
+            MakeTileClickable(_tiles[3], "Sales Transactions");
             MakeTileClickable(_tiles[4], "Credit & Balances");
+            MakeTileClickable(_tiles[5], "Loyalty & Rewards");
             MakeTileClickable(_tiles[6], "Occasions & Reminders");
+            MakeTileClickable(_tiles[7], "Customers");
 
             // ---- chart cards ----
 
@@ -190,18 +196,9 @@ namespace CRMFlorafern
             LayoutCards();
         }
 
-        private void MakeTileClickable(StatCard tile, string moduleLabel)
-        {
-            tile.Cursor = Cursors.Hand;
-            tile.Click += (_, _) => NavigateToModule?.Invoke(moduleLabel);
-
-            // Buttons/labels a viewer might add later inside the tile should also trigger it.
-            foreach (Control child in tile.Controls)
-            {
-                child.Cursor = Cursors.Hand;
-                child.Click += (_, _) => NavigateToModule?.Invoke(moduleLabel);
-            }
-        }
+        /// <summary>Clicking the tile opens the module it summarizes (MainForm does nothing if the role has no such item).</summary>
+        private void MakeTileClickable(StatCard tile, string moduleLabel) =>
+            PageKit.MakeClickable(tile, $"Open {moduleLabel}", () => NavigateToModule?.Invoke(moduleLabel));
 
         private static void AddHeader(CardPanel card, string title, string subtitle)
         {

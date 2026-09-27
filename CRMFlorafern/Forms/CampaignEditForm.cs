@@ -29,7 +29,9 @@ namespace CRMFlorafern
         private readonly RoundedButton btnCancel = new();
         private readonly Label lblError = new();
 
-        public CampaignEditForm(CampaignService service, List<CampaignAudienceDto> audiences, CampaignDto? existing = null)
+        /// <param name="presetAudience">For a new campaign: the audience to start with (e.g. a segment clicked in BI).</param>
+        public CampaignEditForm(CampaignService service, List<CampaignAudienceDto> audiences, CampaignDto? existing = null,
+            string? presetAudience = null)
         {
             _service = service;
             _audiences = audiences;
@@ -45,7 +47,8 @@ namespace CRMFlorafern
             txtName.Text = existing?.Name ?? string.Empty;
             txtMessage.Text = existing?.Message ?? "Hi {FirstName}! ";
             cmbChannel.SelectedItem = existing?.Channel ?? "SMS";
-            cmbAudience.SelectedItem = audiences.FirstOrDefault(a => a.Key == existing?.Audience) ?? audiences.FirstOrDefault();
+            string? audienceKey = existing?.Audience ?? presetAudience;
+            cmbAudience.SelectedItem = audiences.FirstOrDefault(a => a.Key == audienceKey) ?? audiences.FirstOrDefault();
 
             UpdateInfo();
         }

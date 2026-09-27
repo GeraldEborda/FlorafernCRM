@@ -508,6 +508,12 @@ namespace CRMFlorafern.Forms
         /// Switches to the sidebar item with this exact label (used when a Dashboard/BI tile
         /// asks to jump to another module). Does nothing if this role's menu has no such item.
         /// </summary>
+        /// <summary>
+        /// For links inside a module (dashboard tiles, BI cards): switch modules after the click has finished.
+        /// Switching disposes the current module, which must not happen while its own click handler is running.
+        /// </summary>
+        private void OpenModuleLater(string label) => BeginInvoke(() => SelectMenuItem(label));
+
         private void SelectMenuItem(string label)
         {
             foreach (Control control in flpMenu.Controls)
@@ -549,7 +555,7 @@ namespace CRMFlorafern.Forms
                     case "Platform Dashboard":
                         {
                             var platform = new PlatformDashboardForm(_api);
-                            platform.NavigateToModule += label => SelectMenuItem(label);
+                            platform.NavigateToModule += OpenModuleLater;
                             module = platform;
                             break;
                         }
@@ -569,7 +575,7 @@ namespace CRMFlorafern.Forms
                     case "Dashboard":
                         {
                             var dashboard = new DashboardForm(_api, _session);
-                            dashboard.NavigateToModule += label => SelectMenuItem(label);
+                            dashboard.NavigateToModule += OpenModuleLater;
                             module = dashboard;
                             break;
                         }
@@ -593,8 +599,12 @@ namespace CRMFlorafern.Forms
                         }
 
                     case "Business Intelligence":
-                        module = new BusinessIntelligenceForm(_api, _session);
-                        break;
+                        {
+                            var bi = new BusinessIntelligenceForm(_api, _session);
+                            bi.NavigateToModule += OpenModuleLater;
+                            module = bi;
+                            break;
+                        }
 
                     case "Sales Transactions":
                         module = new SalesForm(_api, _session);

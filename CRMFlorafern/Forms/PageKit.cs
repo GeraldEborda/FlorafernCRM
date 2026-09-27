@@ -163,6 +163,51 @@ namespace CRMFlorafern
             return b;
         }
 
+        private static readonly ToolTip ClickTips = new() { InitialDelay = 400 };
+
+        /// <summary>
+        /// Makes a tile, card or row act like a link: hand cursor, a tooltip, a highlighted border while
+        /// hovered (cards), and a click anywhere on it - including its labels, charts and rows added
+        /// later - runs onClick. Do not also make those children clickable, or a click would run twice.
+        /// </summary>
+        public static void MakeClickable(Control target, string tooltip, System.Action onClick)
+        {
+            var card = target as CardPanel;
+            Color normalBorder = card?.BorderColor ?? Color.Empty;
+
+            // Rows filled in after loading (e.g. BI "Top Products") join the link automatically.
+            target.ControlAdded += (_, e) => { if (e.Control != null) Hook(e.Control); };
+
+            void Hook(Control c)
+            {
+                c.Cursor = Cursors.Hand;
+                c.Click += (_, _) => onClick();
+                ClickTips.SetToolTip(c, tooltip);
+
+                if (card != null)
+                {
+                    c.MouseEnter += (_, _) => SetHover(true);
+                    c.MouseLeave += (_, _) =>
+                    {
+                        // Moving onto a child label also raises MouseLeave; only un-highlight when truly outside.
+                        if (!card.ClientRectangle.Contains(card.PointToClient(Cursor.Position)))
+                            SetHover(false);
+                    };
+                }
+
+                foreach (Control child in c.Controls)
+                    Hook(child);
+            }
+
+            void SetHover(bool on)
+            {
+                card!.BorderColor = on ? FloraTheme.Primary : normalBorder;
+                card.Invalidate();
+            }
+
+            Hook(target);
+        }
+
         /// <summary>Standard page setup for a module shown inside MainForm.</summary>
         public static void SetupPage(Form form, string title)
         {
