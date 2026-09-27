@@ -1,14 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <Compile Remove="FloristDashboardForm.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <EmbeddedResource Remove="FloristDashboardForm.resx" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="..\CRMFlorafern.domain\CRMFlorafern.domain.csproj" />
   </ItemGroup>
 

@@ -1,6 +1,11 @@
-@CRMFlorafern.api_HostAddress = 
+@CRMFlorafern.api_HostAddress = https://localhost:7044
 
-GET {{CRMFlorafern.api_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{CRMFlorafern.api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "owner",
+  "password": "Owner@123"
+}
 
 ###

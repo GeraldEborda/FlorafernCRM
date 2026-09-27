@@ -1,4 +1,6 @@
-﻿using CRMFlorafern.domain.Entities;
+﻿using CRMFlorafern.api.Security;
+using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +9,7 @@ namespace CRMFlorafern.api.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
     public class ProductsController : ControllerBase
     {
         private readonly CrmDbContext _context;
@@ -37,6 +40,7 @@ namespace CRMFlorafern.api.Controllers
         }
 
         [HttpPost]
+        [SessionAuth(UserRole.Owner, UserRole.Manager)]   // Florists cannot add products
         public async Task<ActionResult<Product>> CreateProduct(
             Product product)
         {
