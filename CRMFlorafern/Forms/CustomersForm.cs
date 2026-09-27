@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Loyalty;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -26,6 +27,7 @@ namespace CRMFlorafern
         private const string ColContact = "colContact";
         private const string ColPurchases = "colPurchases";
         private const string ColSpent = "colSpent";
+        private const string ColTier = "colTier";
         private const string ColPoints = "colPoints";
         private const string ColBalance = "colBalance";
         private const string ColStatus = "colStatus";
@@ -57,6 +59,14 @@ namespace CRMFlorafern
         private readonly RoundedButton btnAdd = new();
         private readonly RoundedTextBox txtSearch = new();
         private readonly ComboBox cmbStatus = new();
+        private readonly ComboBox cmbTier = new();
+        private readonly ComboBox cmbLastPurchase = new();
+        private readonly RoundedButton btnClear = new();
+
+        // Search waits until typing pauses; only the newest request's answer is shown.
+        private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 350 };
+        private int _requestNo;
+        private bool _resetting;
         private readonly DataGridView grid = new();
 
         public CustomersForm(ApiClient api, SessionContext session)
@@ -67,6 +77,7 @@ namespace CRMFlorafern
             InitializeUi();
 
             Load += async (_, _) => await LoadCustomersAsync();
+            Disposed += (_, _) => _searchDelay.Dispose();
         }
 
         // =========================================================
@@ -143,32 +154,55 @@ namespace CRMFlorafern
             txtSearch.Icon = IconKind.Search;
             txtSearch.PlaceholderText = "Search by name, email, or phone" + FloraTheme.Ellipsis;
             txtSearch.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            txtSearch.Margin = new Padding(0, 0, 12, 0);
-            txtSearch.TextChanged += (_, _) => ApplyFilter();
+            txtSearch.Margin = new Padding(0, 0, 10, 0);
+            txtSearch.TextChanged += (_, _) => { _searchDelay.Stop(); _searchDelay.Start(); };
+            _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); _ = LoadCustomersAsync(); };
 
-            cmbStatus.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbStatus.FlatStyle = FlatStyle.Flat;
-            cmbStatus.BackColor = Color.White;
-            cmbStatus.Font = FloraTheme.Regular(10F);
+            StyleFilterCombo(cmbStatus);
             cmbStatus.Items.AddRange(new object[] { "All Status", "Active", "Inactive" });
             cmbStatus.SelectedIndex = 0;
-            cmbStatus.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            cmbStatus.Margin = new Padding(0);
-            cmbStatus.SelectedIndexChanged += (_, _) => ApplyFilter();
+            cmbStatus.SelectedIndexChanged += (_, _) => _ = LoadCustomersAsync();
+
+            // Loyalty tier by lifetime spend (Bronze / Silver / Gold / Platinum).
+            StyleFilterCombo(cmbTier);
+            cmbTier.Items.Add("All Tiers");
+            cmbTier.Items.AddRange(LoyaltyTiers.All);
+            cmbTier.SelectedIndex = 0;
+            cmbTier.SelectedIndexChanged += (_, _) => _ = LoadCustomersAsync();
+
+            StyleFilterCombo(cmbLastPurchase);
+            cmbLastPurchase.Items.Add("Any last purchase");
+            foreach (var (_, label) in LastPurchaseOptions.All)
+                cmbLastPurchase.Items.Add(label);
+            cmbLastPurchase.SelectedIndex = 0;
+            cmbLastPurchase.SelectedIndexChanged += (_, _) => _ = LoadCustomersAsync();
+
+            btnClear.Text = "Clear";
+            btnClear.Size = new Size(84, 36);
+            btnClear.Anchor = AnchorStyles.Left;
+            btnClear.Margin = new Padding(0);
+            FloraTheme.StyleSecondary(btnClear);
+            btnClear.Click += (_, _) => ClearFilters();
 
             var toolbar = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
                 Height = 56,
-                ColumnCount = 2,
+                ColumnCount = 5,
                 RowCount = 1,
                 BackColor = Color.Transparent
             };
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));   // search
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140F));  // status
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140F));  // tier
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190F));  // last purchase
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));        // clear
             toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             toolbar.Controls.Add(txtSearch, 0, 0);
             toolbar.Controls.Add(cmbStatus, 1, 0);
+            toolbar.Controls.Add(cmbTier, 2, 0);
+            toolbar.Controls.Add(cmbLastPurchase, 3, 0);
+            toolbar.Controls.Add(btnClear, 4, 0);
 
             // ---------------- Grid inside a rounded card ----------------
 
@@ -204,6 +238,7 @@ namespace CRMFlorafern
             grid.Columns.Add(TextColumn(ColContact, "CONTACT", 190, DataGridViewContentAlignment.MiddleLeft, 170));
             grid.Columns.Add(TextColumn(ColPurchases, "PURCHASES", 90, DataGridViewContentAlignment.MiddleRight, 115));
             grid.Columns.Add(TextColumn(ColSpent, "SPENT", 90, DataGridViewContentAlignment.MiddleRight, 90));
+            grid.Columns.Add(TextColumn(ColTier, "TIER", 70, DataGridViewContentAlignment.MiddleCenter, 80));
             grid.Columns.Add(TextColumn(ColPoints, "POINTS", 80, DataGridViewContentAlignment.MiddleRight, 80));
             grid.Columns.Add(TextColumn(ColBalance, "BALANCE", 90, DataGridViewContentAlignment.MiddleRight, 90));
             grid.Columns.Add(TextColumn(ColStatus, "STATUS", 80, DataGridViewContentAlignment.MiddleCenter, 90));
@@ -255,14 +290,69 @@ namespace CRMFlorafern
         // LOAD + FILTER
         // =========================================================
 
+        private static void StyleFilterCombo(ComboBox combo)
+        {
+            combo.DropDownStyle = ComboBoxStyle.DropDownList;
+            combo.FlatStyle = FlatStyle.Flat;
+            combo.BackColor = Color.White;
+            combo.Font = FloraTheme.Regular(10F);
+            combo.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            combo.Margin = new Padding(0, 0, 10, 0);
+        }
+
+        /// <summary>The filters as the API expects them.</summary>
+        private CustomerFilter CurrentFilter()
+        {
+            int lastPurchase = cmbLastPurchase.SelectedIndex;   // 0 = any
+
+            return new CustomerFilter
+            {
+                Status = cmbStatus.SelectedIndex > 0 ? cmbStatus.SelectedItem as string : null,
+                Tier = cmbTier.SelectedIndex > 0 ? cmbTier.SelectedItem as string : null,
+                LastPurchase = lastPurchase > 0 ? LastPurchaseOptions.All[lastPurchase - 1].Value : null,
+                Search = txtSearch.Text
+            };
+        }
+
+        private bool HasFilters =>
+            txtSearch.Text.Trim().Length > 0 || cmbStatus.SelectedIndex > 0 ||
+            cmbTier.SelectedIndex > 0 || cmbLastPurchase.SelectedIndex > 0;
+
+        private void ClearFilters()
+        {
+            _resetting = true;   // one reload at the end instead of one per control
+            try
+            {
+                txtSearch.Text = string.Empty;
+                _searchDelay.Stop();
+                cmbStatus.SelectedIndex = 0;
+                cmbTier.SelectedIndex = 0;
+                cmbLastPurchase.SelectedIndex = 0;
+            }
+            finally
+            {
+                _resetting = false;
+            }
+
+            _ = LoadCustomersAsync();
+        }
+
         private async Task LoadCustomersAsync()
         {
+            if (_resetting || IsDisposed)
+                return;
+
+            int requestNo = ++_requestNo;
             Cursor = Cursors.WaitCursor;
             lblCount.Text = "Loading customers" + FloraTheme.Ellipsis;
 
             try
             {
-                var result = await _service.GetAllAsync();
+                var result = await _service.GetAllAsync(CurrentFilter());
+
+                // A newer filter change started another request; drop this older answer.
+                if (requestNo != _requestNo)
+                    return;
 
                 if (!result.Success)
                 {
@@ -279,7 +369,10 @@ namespace CRMFlorafern
                 }
 
                 _all = result.Data ?? new List<CustomerListItemDto>();
-                ApplyFilter();
+                Populate(_all);
+
+                lblCount.Text = $"{_all.Count} customer{(_all.Count == 1 ? "" : "s")}" +
+                                (HasFilters ? " match the filters" : "");
 
                 if (_pendingSelectId > 0)
                 {
@@ -289,41 +382,10 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (requestNo == _requestNo)
+                    Cursor = Cursors.Default;
             }
         }
-
-        private void ApplyFilter()
-        {
-            string term = txtSearch.Text.Trim();
-            string status = cmbStatus.SelectedItem?.ToString() ?? "All Status";
-
-            IEnumerable<CustomerListItemDto> query = _all;
-
-            if (status == "Active")
-                query = query.Where(c => c.IsActive);
-            else if (status == "Inactive")
-                query = query.Where(c => !c.IsActive);
-
-            if (term.Length > 0)
-                query = query.Where(c => Matches(c, term));
-
-            var list = query.ToList();
-
-            Populate(list);
-
-            lblCount.Text =
-                $"{list.Count} customer{(list.Count == 1 ? "" : "s")} found";
-        }
-
-        private static bool Matches(CustomerListItemDto c, string term) =>
-            Has(c.FullName, term) ||
-            Has(c.Email, term) ||
-            Has(c.ContactNumber, term) ||
-            Has(c.Address, term);
-
-        private static bool Has(string? value, string term) =>
-            value?.Contains(term, StringComparison.OrdinalIgnoreCase) == true;
 
         private void Populate(List<CustomerListItemDto> list)
         {
@@ -337,6 +399,7 @@ namespace CRMFlorafern
                     c.ContactNumber,
                     c.PurchaseCount,
                     c.TotalSpent,
+                    c.LoyaltyTier,
                     c.LoyaltyPoints,
                     c.OutstandingBalance,
                     c.IsActive ? "active" : "inactive");
@@ -382,6 +445,17 @@ namespace CRMFlorafern
                 case ColSpent:
                     e.Value = FloraTheme.Money(c.TotalSpent);
                     e.FormattingApplied = true;
+                    break;
+
+                case ColTier:
+                    style.Font = _fName;
+                    style.ForeColor = c.LoyaltyTier switch
+                    {
+                        LoyaltyTiers.Platinum => Color.FromArgb(79, 70, 229),
+                        LoyaltyTiers.Gold => Color.FromArgb(180, 120, 10),
+                        LoyaltyTiers.Silver => Color.FromArgb(100, 116, 139),
+                        _ => Color.FromArgb(160, 90, 45)
+                    };
                     break;
 
                 case ColPoints:

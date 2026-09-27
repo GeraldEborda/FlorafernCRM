@@ -20,9 +20,10 @@ namespace CRMFlorafern.Services
             _http = api.HttpClient;
         }
 
-        public Task<ApiResult<List<CustomerListItemDto>>> GetAllAsync() =>
+        /// <summary>Customers matching the filters; no filter = every customer (used by pickers).</summary>
+        public Task<ApiResult<List<CustomerListItemDto>>> GetAllAsync(CustomerFilter? filter = null) =>
             ApiCall.SendAsync<List<CustomerListItemDto>>(
-                () => _http.GetAsync("api/customers"));
+                () => _http.GetAsync("api/customers?" + (filter?.ToQueryString() ?? string.Empty)));
 
         public Task<ApiResult<CustomerDetailDto>> GetAsync(int id) =>
             ApiCall.SendAsync<CustomerDetailDto>(

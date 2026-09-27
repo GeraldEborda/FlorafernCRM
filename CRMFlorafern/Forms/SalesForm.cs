@@ -48,7 +48,19 @@ namespace CRMFlorafern
         private readonly Label lblOutstanding = new();
         private readonly RoundedTextBox txtSearch = new();
         private readonly ComboBox cmbStatus = new();
+        private readonly ComboBox cmbPeriod = new();
+        private readonly DateTimePicker dtpFrom = new();
+        private readonly DateTimePicker dtpTo = new();
+        private readonly ComboBox cmbBranch = new();
+        private readonly RoundedButton btnClear = new();
         private readonly DataGridView grid = new();
+
+        // Search waits until typing pauses; only the newest request's answer is shown.
+        private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 350 };
+        private int _requestNo;
+
+        private static readonly string[] Periods =
+            { "All time", "Today", "Last 7 days", "This month", "Last 30 days", "This year", "Custom range" };
 
         public SalesForm(ApiClient api, SessionContext session)
         {
@@ -59,6 +71,7 @@ namespace CRMFlorafern
             InitializeUi();
 
             Load += async (_, _) => await LoadAsync();
+            Disposed += (_, _) => _searchDelay.Dispose();
         }
 
         // =========================================================
@@ -150,32 +163,73 @@ namespace CRMFlorafern
             txtSearch.Icon = IconKind.Search;
             txtSearch.PlaceholderText = "Search by customer or transaction ID" + FloraTheme.Ellipsis;
             txtSearch.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            txtSearch.Margin = new Padding(0, 0, 12, 0);
-            txtSearch.TextChanged += (_, _) => ApplyFilter();
+            txtSearch.Margin = new Padding(0, 0, 10, 0);
+            txtSearch.TextChanged += (_, _) => { _searchDelay.Stop(); _searchDelay.Start(); };
+            _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); _ = LoadAsync(); };
 
-            cmbStatus.DropDownStyle = ComboBoxStyle.DropDownList;
-            cmbStatus.FlatStyle = FlatStyle.Flat;
-            cmbStatus.BackColor = Color.White;
-            cmbStatus.Font = FloraTheme.Regular(10F);
+            StyleFilterCombo(cmbStatus);
             cmbStatus.Items.AddRange(new object[] { "All Status", "Fully Paid", "Partial", "Credit" });
             cmbStatus.SelectedIndex = 0;
-            cmbStatus.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            cmbStatus.Margin = new Padding(0);
-            cmbStatus.SelectedIndexChanged += (_, _) => ApplyFilter();
+            cmbStatus.SelectedIndexChanged += (_, _) => _ = LoadAsync();
+
+            StyleFilterCombo(cmbPeriod);
+            cmbPeriod.Items.AddRange(Periods);
+            cmbPeriod.SelectedIndex = 0;
+            cmbPeriod.SelectedIndexChanged += (_, _) =>
+            {
+                bool custom = cmbPeriod.SelectedItem as string == "Custom range";
+                dtpFrom.Visible = dtpTo.Visible = custom;
+                _ = LoadAsync();
+            };
+
+            foreach (var dtp in new[] { dtpFrom, dtpTo })
+            {
+                dtp.Format = DateTimePickerFormat.Short;
+                dtp.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+                dtp.Margin = new Padding(0, 0, 10, 0);
+                dtp.Visible = false;
+                dtp.ValueChanged += (_, _) => _ = LoadAsync();
+            }
+            dtpFrom.Value = DateTime.Today.AddDays(-30);
+            dtpTo.Value = DateTime.Today;
+
+            // Enterprise Owners/Managers can narrow to one branch (starts at the branch picked in the header).
+            StyleFilterCombo(cmbBranch);
+            cmbBranch.DisplayMember = nameof(BranchDto.Name);
+            cmbBranch.Visible = _session.CanChooseBranch;
+            cmbBranch.SelectedIndexChanged += (_, _) => _ = LoadAsync();
+
+            btnClear.Text = "Clear";
+            btnClear.Size = new Size(84, 36);
+            btnClear.Anchor = AnchorStyles.Left;
+            btnClear.Margin = new Padding(0);
+            FloraTheme.StyleSecondary(btnClear);
+            btnClear.Click += (_, _) => ClearFilters();
 
             var toolbar = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
                 Height = 56,
-                ColumnCount = 2,
+                ColumnCount = 7,
                 RowCount = 1,
                 BackColor = Color.Transparent
             };
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));        // search
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140F));       // status
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150F));       // period
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));             // from
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));             // to
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, cmbBranch.Visible ? 170F : 0F));
+            toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));             // clear
             toolbar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             toolbar.Controls.Add(txtSearch, 0, 0);
             toolbar.Controls.Add(cmbStatus, 1, 0);
+            toolbar.Controls.Add(cmbPeriod, 2, 0);
+            toolbar.Controls.Add(dtpFrom, 3, 0);
+            toolbar.Controls.Add(dtpTo, 4, 0);
+            toolbar.Controls.Add(cmbBranch, 5, 0);
+            toolbar.Controls.Add(btnClear, 6, 0);
+            dtpFrom.Width = dtpTo.Width = 110;
 
             // ---------------- grid ----------------
 
@@ -197,6 +251,16 @@ namespace CRMFlorafern
 
             ResumeLayout(false);
             PerformLayout();
+        }
+
+        private static void StyleFilterCombo(ComboBox combo)
+        {
+            combo.DropDownStyle = ComboBoxStyle.DropDownList;
+            combo.FlatStyle = FlatStyle.Flat;
+            combo.BackColor = Color.White;
+            combo.Font = FloraTheme.Regular(10F);
+            combo.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            combo.Margin = new Padding(0, 0, 10, 0);
         }
 
         private static CardPanel MakeTile(Label value, string caption, Color valueColor, Padding margin)
@@ -285,14 +349,109 @@ namespace CRMFlorafern
         // LOAD + FILTER
         // =========================================================
 
+        /// <summary>The filters as the API expects them.</summary>
+        private SalesFilter CurrentFilter()
+        {
+            var (from, to) = PeriodRange();
+            string status = cmbStatus.SelectedItem as string ?? "All Status";
+
+            return new SalesFilter
+            {
+                From = from,
+                To = to,
+                Status = status == "All Status" ? null : status,
+                BranchId = _session.CanChooseBranch && cmbBranch.Items.Count > 0
+                    ? (cmbBranch.SelectedItem is BranchDto { BranchId: > 0 } b ? b.BranchId : null)
+                    : _session.ViewBranchId,
+                Search = txtSearch.Text
+            };
+        }
+
+        private (DateTime? From, DateTime? To) PeriodRange()
+        {
+            DateTime today = DateTime.Today;
+
+            return (cmbPeriod.SelectedItem as string) switch
+            {
+                "Today" => (today, today),
+                "Last 7 days" => (today.AddDays(-6), today),
+                "This month" => (new DateTime(today.Year, today.Month, 1), today),
+                "Last 30 days" => (today.AddDays(-29), today),
+                "This year" => (new DateTime(today.Year, 1, 1), today),
+                "Custom range" => (dtpFrom.Value.Date, dtpTo.Value.Date),
+                _ => (null, null)
+            };
+        }
+
+        private bool HasFilters =>
+            txtSearch.Text.Trim().Length > 0 || cmbStatus.SelectedIndex > 0 || cmbPeriod.SelectedIndex > 0 ||
+            (cmbBranch.Visible && cmbBranch.SelectedIndex > 0);
+
+        private bool _resetting;
+
+        private void ClearFilters()
+        {
+            _resetting = true;   // one reload at the end instead of one per control
+            try
+            {
+                txtSearch.Text = string.Empty;
+                _searchDelay.Stop();
+                cmbStatus.SelectedIndex = 0;
+                cmbPeriod.SelectedIndex = 0;
+                if (cmbBranch.Items.Count > 0)
+                    cmbBranch.SelectedIndex = 0;
+            }
+            finally
+            {
+                _resetting = false;
+            }
+
+            _ = LoadAsync();
+        }
+
+        /// <summary>"All branches" plus active branches; starts at the branch picked in the header.</summary>
+        private async Task LoadBranchesAsync()
+        {
+            var result = await new BranchService(_api).GetAllAsync();
+            if (!result.Success || result.Data == null)
+                return;
+
+            cmbBranch.Items.Add(new BranchDto { BranchId = 0, Name = "All branches" });
+            foreach (var b in result.Data.Where(b => b.IsActive))
+                cmbBranch.Items.Add(b);
+
+            int start = cmbBranch.Items.Cast<BranchDto>().ToList().FindIndex(b => b.BranchId == (_session.ViewBranchId ?? 0));
+            cmbBranch.SelectedIndex = Math.Max(0, start);   // raises SelectedIndexChanged, which loads the sales
+        }
+
+        private bool _branchesLoaded;
+
         private async Task LoadAsync()
         {
+            if (_resetting || IsDisposed)
+                return;
+
+            // The branch list must be in place first, so the first request already uses the header's branch.
+            if (_session.CanChooseBranch && !_branchesLoaded)
+            {
+                _branchesLoaded = true;
+                await LoadBranchesAsync();
+
+                if (cmbBranch.Items.Count > 0)
+                    return;   // selecting the start branch already started the load
+            }
+
+            int requestNo = ++_requestNo;
             Cursor = Cursors.WaitCursor;
             lblCount.Text = "Loading" + FloraTheme.Ellipsis;
 
             try
             {
-                var result = await _service.GetAllAsync(_session.ViewBranchId);
+                var result = await _service.GetAllAsync(CurrentFilter());
+
+                // A newer filter change started another request; drop this older answer.
+                if (requestNo != _requestNo)
+                    return;
 
                 if (!result.Success)
                 {
@@ -307,37 +466,23 @@ namespace CRMFlorafern
 
                 _all = result.Data ?? new List<SaleListItemDto>();
 
+                // The tiles add up the sales that match the filters.
                 lblTotalSales.Text = FloraTheme.Money(_all.Sum(s => s.TotalAmount));
                 lblCollected.Text = FloraTheme.Money(_all.Sum(s => s.AmountPaid));
                 lblOutstanding.Text = FloraTheme.Money(_all.Sum(s => s.RemainingBalance));
 
-                ApplyFilter();
+                Populate();
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (requestNo == _requestNo)
+                    Cursor = Cursors.Default;
             }
         }
 
-        private void ApplyFilter()
+        private void Populate()
         {
-            string term = txtSearch.Text.Trim();
-            string status = cmbStatus.SelectedItem?.ToString() ?? "All Status";
-
-            IEnumerable<SaleListItemDto> query = _all;
-
-            if (status != "All Status")
-                query = query.Where(s => string.Equals(s.PaymentStatus, status, StringComparison.OrdinalIgnoreCase));
-
-            if (term.Length > 0)
-            {
-                query = query.Where(s =>
-                    s.CustomerName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    s.Reference.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                    s.SalesTransactionId.ToString().Contains(term));
-            }
-
-            var list = query.ToList();
+            var list = _all;
 
             grid.SuspendLayout();
             grid.Rows.Clear();
@@ -361,7 +506,7 @@ namespace CRMFlorafern
             grid.ClearSelection();
             grid.ResumeLayout();
 
-            lblCount.Text = $"{list.Count} transaction{(list.Count == 1 ? "" : "s")}";
+            lblCount.Text = $"{list.Count} transaction{(list.Count == 1 ? "" : "s")}" + (HasFilters ? " match the filters" : "");
         }
 
         // =========================================================

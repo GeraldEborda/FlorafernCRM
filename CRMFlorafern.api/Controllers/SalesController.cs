@@ -32,14 +32,14 @@ namespace CRMFlorafern.api.Controllers
         }
 
         // =========================================================
-        // GET: api/sales?branchId=2  (newest first; staff assigned to a branch only see that branch)
+        // GET: api/sales?from=2026-09-01&to=2026-09-30&status=Partial&branchId=2&search=maria
+        // (newest first; every filter optional; staff assigned to a branch only see that branch)
         // =========================================================
 
         [HttpGet]
-        public async Task<ActionResult<List<SaleListItemDto>>> GetSales([FromQuery] int? branchId)
+        public async Task<ActionResult<List<SaleListItemDto>>> GetSales([FromQuery] SalesFilter filter)
         {
-            var sales = await _context.SalesTransactions
-                .InBranch(BranchScope.Resolve(_tenant, branchId))
+            var sales = await Filtered(filter)
                 .AsNoTracking()
                 .Include(s => s.Branch)
                 .Include(s => s.SalesDetails)
@@ -275,6 +275,43 @@ namespace CRMFlorafern.api.Controllers
 
         private BadRequestObjectResult Bad(string message) =>
             BadRequest(new { message });
+
+        /// <summary>The shop's sales narrowed by the list filters (and always by the user's branch scope).</summary>
+        private IQueryable<SalesTransaction> Filtered(SalesFilter f)
+        {
+            var query = _context.SalesTransactions.InBranch(BranchScope.Resolve(_tenant, f.BranchId));
+
+            // Dates are stored in UTC; the filter is in the shop's local days.
+            if (f.From is DateTime from)
+            {
+                DateTime fromUtc = DateTime.SpecifyKind(from.Date, DateTimeKind.Local).ToUniversalTime();
+                query = query.Where(s => s.TransactionDate >= fromUtc);
+            }
+
+            if (f.To is DateTime to)
+            {
+                DateTime toUtc = DateTime.SpecifyKind(to.Date.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+                query = query.Where(s => s.TransactionDate < toUtc);
+            }
+
+            if (!string.IsNullOrWhiteSpace(f.Status))
+                query = query.Where(s => s.PaymentStatus == f.Status);
+
+            if (!string.IsNullOrWhiteSpace(f.Search))
+            {
+                string term = f.Search.Trim();
+
+                // "TXN-000123", "000123" or "123" finds that transaction; anything else searches customer names.
+                string digits = term.StartsWith("TXN-", StringComparison.OrdinalIgnoreCase) ? term[4..] : term;
+
+                query = int.TryParse(digits, out int id)
+                    ? query.Where(s => s.SalesTransactionId == id ||
+                                       (s.Customer!.FirstName + " " + s.Customer.LastName).Contains(term))
+                    : query.Where(s => (s.Customer!.FirstName + " " + s.Customer.LastName).Contains(term));
+            }
+
+            return query;
+        }
 
         private static string? NormalizeMethod(string? method)
         {

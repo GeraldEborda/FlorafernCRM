@@ -5,6 +5,7 @@ using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Loyalty;
 using CRMFlorafern.infrastructure.data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -33,17 +34,30 @@ namespace CRMFlorafern.api.Controllers
         }
 
         // =========================================================
-        // GET: api/customers
-        // List with purchase count / total spent / last purchase
+        // GET: api/customers?status=Active&tier=Gold&lastPurchase=over180&search=maria
+        // List with purchase count / total spent / last purchase. Every filter is optional;
+        // without filters it returns every customer (New Sale's customer picker relies on that).
         // =========================================================
 
         [HttpGet]
-        public async Task<ActionResult<List<CustomerListItemDto>>> GetCustomers()
+        public async Task<ActionResult<List<CustomerListItemDto>>> GetCustomers([FromQuery] CustomerFilter filter)
         {
-            var customers = await _context.Customers
-                .AsNoTracking()
+            var customers = await Filtered(filter)
                 .OrderBy(c => c.LastName)
                 .ThenBy(c => c.FirstName)
+                .ToListAsync();
+
+            return Ok(customers);
+        }
+
+        /// <summary>
+        /// Customers with their purchase totals, narrowed by the list filters. Filters on the computed
+        /// totals (tier, last purchase) run in SQL as part of the same query.
+        /// </summary>
+        private IQueryable<CustomerListItemDto> Filtered(CustomerFilter f)
+        {
+            var query = _context.Customers
+                .AsNoTracking()
                 .Select(c => new CustomerListItemDto
                 {
                     CustomerId = c.CustomerId,
@@ -66,10 +80,44 @@ namespace CRMFlorafern.api.Controllers
                     LastPurchaseDate = _context.SalesTransactions
                         .Where(s => s.CustomerId == c.CustomerId)
                         .Max(s => (DateTime?)s.TransactionDate)
-                })
-                .ToListAsync();
+                });
 
-            return Ok(customers);
+            if (f.Status == "Active")
+                query = query.Where(c => c.IsActive);
+            else if (f.Status == "Inactive")
+                query = query.Where(c => !c.IsActive);
+
+            if (LoyaltyTiers.Range(f.Tier) is var (min, max))
+            {
+                query = query.Where(c => c.TotalSpent >= min);
+                if (max is decimal upper)
+                    query = query.Where(c => c.TotalSpent < upper);
+            }
+
+            DateTime now = DateTime.UtcNow;
+            DateTime d30 = now.AddDays(-30), d90 = now.AddDays(-90), d180 = now.AddDays(-180);
+
+            query = f.LastPurchase switch
+            {
+                LastPurchaseOptions.Within30 => query.Where(c => c.LastPurchaseDate >= d30),
+                LastPurchaseOptions.Within90 => query.Where(c => c.LastPurchaseDate < d30 && c.LastPurchaseDate >= d90),
+                LastPurchaseOptions.Within180 => query.Where(c => c.LastPurchaseDate < d90 && c.LastPurchaseDate >= d180),
+                LastPurchaseOptions.Over180 => query.Where(c => c.LastPurchaseDate < d180),
+                LastPurchaseOptions.Never => query.Where(c => c.LastPurchaseDate == null),
+                _ => query
+            };
+
+            if (!string.IsNullOrWhiteSpace(f.Search))
+            {
+                string term = f.Search.Trim();
+                query = query.Where(c =>
+                    (c.FirstName + " " + c.LastName).Contains(term) ||
+                    c.Email.Contains(term) ||
+                    c.ContactNumber.Contains(term) ||
+                    c.Address.Contains(term));
+            }
+
+            return query;
         }
 
         // =========================================================

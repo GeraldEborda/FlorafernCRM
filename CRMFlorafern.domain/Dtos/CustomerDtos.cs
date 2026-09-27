@@ -29,6 +29,10 @@ public class CustomerListItemDto
     [JsonIgnore]
     public string FullName => $"{FirstName} {LastName}".Trim();
 
+    /// <summary>Bronze, Silver, Gold or Platinum, by lifetime spend.</summary>
+    [JsonIgnore]
+    public string LoyaltyTier => CRMFlorafern.domain.Loyalty.LoyaltyTiers.Of(TotalSpent);
+
     [JsonIgnore]
     public string Initials
     {
