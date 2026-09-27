@@ -9,6 +9,11 @@
 	<TargetFramework>net10.0-windows</TargetFramework>
 	<Nullable>enable</Nullable>
 	<UseWindowsForms>true</UseWindowsForms>
+	<!-- The screens are laid out in fixed pixels for 100% scaling. With DpiUnawareGdiScaled, Windows scales
+	     the whole window to the user's display setting (125%, 150%...) so layouts keep their proportions,
+	     and GDI text (TextRenderer, which the app uses) is still drawn sharp. Applied by
+	     ApplicationConfiguration.Initialize() in Program.cs. -->
+	<ApplicationHighDpiMode>DpiUnawareGdiScaled</ApplicationHighDpiMode>
 	<ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
