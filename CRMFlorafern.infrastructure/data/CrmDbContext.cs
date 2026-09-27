@@ -34,6 +34,8 @@ namespace CRMFlorafern.infrastructure.data
         public DbSet<CreditPayment> CreditPayments => Set<CreditPayment>();
         public DbSet<LoyaltyReward> LoyaltyRewards => Set<LoyaltyReward>();
         public DbSet<CustomerFeedback> CustomerFeedbacks => Set<CustomerFeedback>();
+        public DbSet<MarketingCampaign> MarketingCampaigns => Set<MarketingCampaign>();
+        public DbSet<CampaignRecipient> CampaignRecipients => Set<CampaignRecipient>();
 
 
 
@@ -332,6 +334,34 @@ namespace CRMFlorafern.infrastructure.data
                     .OnDelete(DeleteBehavior.SetNull);
             });
 
+            // MARKETING CAMPAIGNS
+            builder.Entity<MarketingCampaign>(entity =>
+            {
+                entity.HasKey(x => x.CampaignId);
+
+                entity.Property(x => x.Name).HasMaxLength(150).IsRequired();
+                entity.Property(x => x.Message).HasMaxLength(1000).IsRequired();
+                entity.Property(x => x.Channel).HasMaxLength(20).IsRequired();
+                entity.Property(x => x.Audience).HasMaxLength(50).IsRequired();
+                entity.Property(x => x.Status).HasMaxLength(20).IsRequired();
+
+                entity.HasMany(x => x.Recipients)
+                    .WithOne(x => x.Campaign)
+                    .HasForeignKey(x => x.CampaignId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            builder.Entity<CampaignRecipient>(entity =>
+            {
+                entity.HasKey(x => x.CampaignRecipientId);
+
+                // Deleting a customer removes them from campaign history instead of blocking the delete.
+                entity.HasOne(x => x.Customer)
+                    .WithMany()
+                    .HasForeignKey(x => x.CustomerId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
             // MULTI-TENANCY: every shop-owned table gets a TenantId foreign key and a filter,
             // so each query only sees the signed-in shop's rows. The Super Admin's cross-shop
             // screens opt out with IgnoreQueryFilters().
@@ -347,6 +377,8 @@ namespace CRMFlorafern.infrastructure.data
             ConfigureTenantOwned<LoyaltyReward>(builder);
             ConfigureTenantOwned<CustomerFeedback>(builder);
             ConfigureTenantOwned<Notification>(builder);
+            ConfigureTenantOwned<MarketingCampaign>(builder);
+            ConfigureTenantOwned<CampaignRecipient>(builder);
         }
 
         private void ConfigureTenantOwned<T>(ModelBuilder builder, bool hasTenantNavigation = false)

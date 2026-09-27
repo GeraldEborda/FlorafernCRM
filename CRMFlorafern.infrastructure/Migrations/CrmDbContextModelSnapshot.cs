@@ -65,6 +65,34 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.ToTable("Branches");
                 });
 
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.CampaignRecipient", b =>
+                {
+                    b.Property<int>("CampaignRecipientId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CampaignRecipientId"));
+
+                    b.Property<int>("CampaignId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CampaignRecipientId");
+
+                    b.HasIndex("CampaignId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("CampaignRecipients");
+                });
+
             modelBuilder.Entity("CRMFlorafern.domain.Entities.CreditPayment", b =>
                 {
                     b.Property<int>("CreditPaymentId")
@@ -373,6 +401,64 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.HasIndex("TenantId");
 
                     b.ToTable("LoyaltyRewards");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.MarketingCampaign", b =>
+                {
+                    b.Property<int>("CampaignId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CampaignId"));
+
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("RecipientCount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("SentByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CampaignId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("MarketingCampaigns");
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.Notification", b =>
@@ -767,6 +853,31 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.CampaignRecipient", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.MarketingCampaign", "Campaign")
+                        .WithMany("Recipients")
+                        .HasForeignKey("CampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CRMFlorafern.domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Campaign");
+
+                    b.Navigation("Customer");
+                });
+
             modelBuilder.Entity("CRMFlorafern.domain.Entities.CreditPayment", b =>
                 {
                     b.HasOne("CRMFlorafern.domain.Entities.Branch", "Branch")
@@ -852,6 +963,15 @@ namespace CRMFlorafern.infrastructure.Migrations
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.LoyaltyReward", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.MarketingCampaign", b =>
                 {
                     b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
                         .WithMany()
@@ -967,6 +1087,11 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Navigation("Preference");
 
                     b.Navigation("SalesTransactions");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.MarketingCampaign", b =>
+                {
+                    b.Navigation("Recipients");
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.SalesTransaction", b =>

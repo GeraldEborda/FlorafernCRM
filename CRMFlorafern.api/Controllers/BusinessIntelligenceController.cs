@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using CRMFlorafern.api.Analytics;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Enums;
@@ -20,12 +21,13 @@ namespace CRMFlorafern.api.Controllers;
 [RequireFeature(Feature.BusinessIntelligence)]   // Small and Enterprise plans (retention actions come with it)
 public class BusinessIntelligenceController : ControllerBase
 {
-    private const string Champions = "Champions";
-    private const string Loyal = "Loyal";
-    private const string Promising = "New & Promising";
-    private const string AtRisk = "At Risk";
-    private const string NeedsAttention = "Needs Attention";
-    private const string Lost = "Lost";
+    // Shared with Marketing Campaign audiences (CustomerSegments).
+    private const string Champions = CustomerSegments.Champions;
+    private const string Loyal = CustomerSegments.Loyal;
+    private const string Promising = CustomerSegments.Promising;
+    private const string AtRisk = CustomerSegments.AtRisk;
+    private const string NeedsAttention = CustomerSegments.NeedsAttention;
+    private const string Lost = CustomerSegments.Lost;
 
     private readonly CrmDbContext _db;
     private readonly ITenantContext _tenant;
@@ -548,15 +550,7 @@ public class BusinessIntelligenceController : ControllerBase
     // helpers
     // =============================================================
 
-    private static string SegmentOf(CustStat s)
-    {
-        if (s.RecencyDays <= 45 && s.Frequency >= 5) return Champions;
-        if (s.RecencyDays <= 90 && s.Frequency >= 3) return Loyal;
-        if (s.RecencyDays <= 90) return Promising;
-        if (s.RecencyDays <= 180 && s.Frequency >= 2) return AtRisk;
-        if (s.RecencyDays <= 180) return NeedsAttention;
-        return Lost;
-    }
+    private static string SegmentOf(CustStat s) => CustomerSegments.Of(s.RecencyDays, s.Frequency);
 
     private static string NormalizeMethod(string? method)
     {

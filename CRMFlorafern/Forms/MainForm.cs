@@ -648,6 +648,10 @@ namespace CRMFlorafern.Forms
                         module = new UsersForm(_api, _session);
                         break;
 
+                    case "Marketing Campaigns":
+                        module = new CampaignsForm(_api);
+                        break;
+
                     default:
                         module = CreatePlaceholderForm(label);
                         break;
