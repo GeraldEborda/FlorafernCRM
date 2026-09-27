@@ -37,6 +37,10 @@ namespace CRMFlorafern
         private readonly ComboBox cmbShop = new();
         private readonly RoundedTextBox txtSearch = new();
         private readonly Label lblCount = new();
+
+        // 25 entries per page, loaded from the server one page at a time.
+        private readonly PagerBar pager = new();
+        private int _page = 1;
         private readonly DataGridView grid;
 
         public AuditLogsForm(ApiClient api, SessionContext session)
@@ -66,7 +70,7 @@ namespace CRMFlorafern
             PageKit.SetupPage(this, "Audit Logs");
 
             var btnRefresh = PageKit.Button("Refresh", 110, primary: true);
-            btnRefresh.Click += async (_, _) => await LoadAsync();
+            btnRefresh.Click += async (_, _) => { _page = 1; await LoadAsync(); };   // new filters: start at page 1
 
             // ---- filter bar ----
 
@@ -100,6 +104,7 @@ namespace CRMFlorafern
                 if (e.KeyCode == Keys.Enter)
                 {
                     e.SuppressKeyPress = true;
+                    _page = 1;
                     await LoadAsync();
                 }
             };
@@ -123,7 +128,10 @@ namespace CRMFlorafern
             grid.CellFormatting += Grid_CellFormatting;
 
             // Docking: first added = docked last (Fill).
-            Controls.Add(PageKit.Card("ACTIVITY", grid));
+            var card = PageKit.Card("ACTIVITY", grid);
+            card.Controls.Add(pager);   // bottom of the card, under the grid
+            pager.PageRequested += async page => { _page = page; await LoadAsync(); };
+            Controls.Add(card);
             Controls.Add(countBar);
             Controls.Add(bar);
             Controls.Add(PageKit.Header("Audit Logs",
@@ -185,12 +193,13 @@ namespace CRMFlorafern
 
             try
             {
-                var result = await _service.GetAsync(
+                var result = await _service.GetPageAsync(
                     dtpFrom.Value.Date,
                     dtpTo.Value.Date,
                     (cmbAction.SelectedItem as Option)?.Value,
                     txtSearch.Text,
-                    _session.IsSuperAdmin ? (cmbShop.SelectedItem as ShopOption)?.TenantId : null);
+                    _session.IsSuperAdmin ? (cmbShop.SelectedItem as ShopOption)?.TenantId : null,
+                    _page);
 
                 if (!result.Success || result.Data == null)
                 {
@@ -199,9 +208,10 @@ namespace CRMFlorafern
                     return;
                 }
 
+                var page = result.Data;
                 grid.Rows.Clear();
 
-                foreach (var a in result.Data)
+                foreach (var a in page.Items)
                 {
                     object[] cells = _session.IsSuperAdmin
                         ? new object[] { When(a), string.IsNullOrEmpty(a.TenantName) ? "Platform" : a.TenantName, a.UserName, a.ActionLabel, a.Details }
@@ -213,10 +223,10 @@ namespace CRMFlorafern
 
                 grid.ClearSelection();
 
-                lblCount.Text = result.Data.Count == 0
+                lblCount.Text = page.TotalCount == 0
                     ? "No activity matches these filters."
-                    : $"{result.Data.Count:N0} entr{(result.Data.Count == 1 ? "y" : "ies")}, newest first" +
-                      (result.Data.Count >= 500 ? " (showing the latest 500 - narrow the dates to see older ones)" : "");
+                    : $"{page.TotalCount:N0} entr{(page.TotalCount == 1 ? "y" : "ies")}, newest first";
+                pager.SetState(page.Page, page.TotalPages, page.TotalCount, "entries");
             }
             finally
             {

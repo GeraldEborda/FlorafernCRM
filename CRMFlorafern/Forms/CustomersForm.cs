@@ -67,6 +67,10 @@ namespace CRMFlorafern
         private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 350 };
         private int _requestNo;
         private bool _resetting;
+
+        // 25 customers per page, loaded from the server one page at a time.
+        private readonly PagerBar pager = new();
+        private int _page = 1;
         private readonly DataGridView grid = new();
 
         public CustomersForm(ApiClient api, SessionContext session)
@@ -156,26 +160,26 @@ namespace CRMFlorafern
             txtSearch.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             txtSearch.Margin = new Padding(0, 0, 10, 0);
             txtSearch.TextChanged += (_, _) => { _searchDelay.Stop(); _searchDelay.Start(); };
-            _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); _ = LoadCustomersAsync(); };
+            _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); FiltersChanged(); };
 
             StyleFilterCombo(cmbStatus);
             cmbStatus.Items.AddRange(new object[] { "All Status", "Active", "Inactive" });
             cmbStatus.SelectedIndex = 0;
-            cmbStatus.SelectedIndexChanged += (_, _) => _ = LoadCustomersAsync();
+            cmbStatus.SelectedIndexChanged += (_, _) => FiltersChanged();
 
             // Loyalty tier by lifetime spend (Bronze / Silver / Gold / Platinum).
             StyleFilterCombo(cmbTier);
             cmbTier.Items.Add("All Tiers");
             cmbTier.Items.AddRange(LoyaltyTiers.All);
             cmbTier.SelectedIndex = 0;
-            cmbTier.SelectedIndexChanged += (_, _) => _ = LoadCustomersAsync();
+            cmbTier.SelectedIndexChanged += (_, _) => FiltersChanged();
 
             StyleFilterCombo(cmbLastPurchase);
             cmbLastPurchase.Items.Add("Any last purchase");
             foreach (var (_, label) in LastPurchaseOptions.All)
                 cmbLastPurchase.Items.Add(label);
             cmbLastPurchase.SelectedIndex = 0;
-            cmbLastPurchase.SelectedIndexChanged += (_, _) => _ = LoadCustomersAsync();
+            cmbLastPurchase.SelectedIndexChanged += (_, _) => FiltersChanged();
 
             btnClear.Text = "Clear";
             btnClear.Size = new Size(84, 36);
@@ -215,6 +219,8 @@ namespace CRMFlorafern
                 Padding = new Padding(1, 1, 1, 8)
             };
             gridCard.Controls.Add(grid);
+            gridCard.Controls.Add(pager);
+            pager.PageRequested += page => { _page = page; _ = LoadCustomersAsync(); };
 
             // Docking: first added = docked last (Fill).
             Controls.Add(gridCard);
@@ -318,6 +324,13 @@ namespace CRMFlorafern
             txtSearch.Text.Trim().Length > 0 || cmbStatus.SelectedIndex > 0 ||
             cmbTier.SelectedIndex > 0 || cmbLastPurchase.SelectedIndex > 0;
 
+        /// <summary>A filter changed: the old page number no longer means anything, so start at page 1.</summary>
+        private void FiltersChanged()
+        {
+            _page = 1;
+            _ = LoadCustomersAsync();
+        }
+
         private void ClearFilters()
         {
             _resetting = true;   // one reload at the end instead of one per control
@@ -334,7 +347,7 @@ namespace CRMFlorafern
                 _resetting = false;
             }
 
-            _ = LoadCustomersAsync();
+            FiltersChanged();
         }
 
         private async Task LoadCustomersAsync()
@@ -348,13 +361,15 @@ namespace CRMFlorafern
 
             try
             {
-                var result = await _service.GetAllAsync(CurrentFilter());
+                // After adding or editing a customer, jump to the page they are on.
+                var result = await _service.GetPageAsync(CurrentFilter(), _page,
+                    _pendingSelectId > 0 ? _pendingSelectId : null);
 
                 // A newer filter change started another request; drop this older answer.
                 if (requestNo != _requestNo)
                     return;
 
-                if (!result.Success)
+                if (!result.Success || result.Data == null)
                 {
                     lblCount.Text = "Could not load customers.";
 
@@ -368,11 +383,23 @@ namespace CRMFlorafern
                     return;
                 }
 
-                _all = result.Data ?? new List<CustomerListItemDto>();
+                var page = result.Data;
+                _page = page.Page;   // may differ when jumping to a customer
+
+                // The page asked for can be past the end (e.g. after deleting the last customer on it).
+                if (page.Items.Count == 0 && page.TotalCount > 0 && _page > page.TotalPages)
+                {
+                    _page = page.TotalPages;
+                    _ = LoadCustomersAsync();
+                    return;
+                }
+
+                _all = page.Items;
                 Populate(_all);
 
-                lblCount.Text = $"{_all.Count} customer{(_all.Count == 1 ? "" : "s")}" +
+                lblCount.Text = $"{page.TotalCount:N0} customer{(page.TotalCount == 1 ? "" : "s")}" +
                                 (HasFilters ? " match the filters" : "");
+                pager.SetState(page.Page, page.TotalPages, page.TotalCount, "customers");
 
                 if (_pendingSelectId > 0)
                 {

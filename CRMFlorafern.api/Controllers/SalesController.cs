@@ -55,6 +55,54 @@ namespace CRMFlorafern.api.Controllers
         }
 
         // =========================================================
+        // GET: api/sales/page?page=2&pageSize=25&...same filters as GET api/sales
+        // One page of the list, plus totals over all matching sales.
+        // =========================================================
+
+        [HttpGet("page")]
+        public async Task<ActionResult<SalesPageDto>> GetSalesPage(
+            [FromQuery] SalesFilter filter, [FromQuery] int? page, [FromQuery] int? pageSize)
+        {
+            var (p, size) = PagedResult<SaleListItemDto>.Normalize(page, pageSize);
+            var query = Filtered(filter);
+
+            var totals = await query
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    Count = g.Count(),
+                    Amount = g.Sum(s => s.TotalAmount),
+                    Paid = g.Sum(s => s.AmountPaid),
+                    Outstanding = g.Sum(s => s.RemainingBalance)
+                })
+                .FirstOrDefaultAsync();
+
+            var sales = await query
+                .AsNoTracking()
+                .Include(s => s.Branch)
+                .Include(s => s.SalesDetails)
+                    .ThenInclude(d => d.Product)
+                .OrderByDescending(s => s.TransactionDate)
+                .ThenByDescending(s => s.SalesTransactionId)
+                .Skip((p - 1) * size)
+                .Take(size)
+                .ToListAsync();
+
+            var names = await LoadCustomerNamesAsync(sales.Select(s => s.CustomerId));
+
+            return Ok(new SalesPageDto
+            {
+                Items = sales.Select(s => ToListItem(s, names)).ToList(),
+                Page = p,
+                PageSize = size,
+                TotalCount = totals?.Count ?? 0,
+                TotalAmount = totals?.Amount ?? 0m,
+                TotalPaid = totals?.Paid ?? 0m,
+                TotalOutstanding = totals?.Outstanding ?? 0m
+            });
+        }
+
+        // =========================================================
         // GET: api/sales/5
         // =========================================================
 

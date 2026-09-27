@@ -25,6 +25,13 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<List<CustomerListItemDto>>(
                 () => _http.GetAsync("api/customers?" + (filter?.ToQueryString() ?? string.Empty)));
 
+        /// <summary>One page of the filtered customer list. focusId: return the page that contains that customer.</summary>
+        public Task<ApiResult<PagedResult<CustomerListItemDto>>> GetPageAsync(
+            CustomerFilter filter, int page, int? focusId = null, int pageSize = PagedResult<CustomerListItemDto>.DefaultPageSize) =>
+            ApiCall.SendAsync<PagedResult<CustomerListItemDto>>(
+                () => _http.GetAsync($"api/customers/page?page={page}&pageSize={pageSize}" +
+                                     (focusId is int id ? $"&focusId={id}" : "") + "&" + filter.ToQueryString()));
+
         public Task<ApiResult<CustomerDetailDto>> GetAsync(int id) =>
             ApiCall.SendAsync<CustomerDetailDto>(
                 () => _http.GetAsync($"api/customers/{id}"));

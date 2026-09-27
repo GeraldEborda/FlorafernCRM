@@ -50,6 +50,48 @@ namespace CRMFlorafern.api.Controllers
             return Ok(customers);
         }
 
+        // GET: api/customers/page?page=2&pageSize=25&...same filters as GET api/customers
+        // focusId: return the page that contains this customer instead (e.g. one just added or renamed).
+        [HttpGet("page")]
+        public async Task<ActionResult<PagedResult<CustomerListItemDto>>> GetCustomersPage(
+            [FromQuery] CustomerFilter filter, [FromQuery] int? page, [FromQuery] int? pageSize, [FromQuery] int? focusId)
+        {
+            var (p, size) = PagedResult<CustomerListItemDto>.Normalize(page, pageSize);
+            var query = Filtered(filter);
+
+            int total = await query.CountAsync();
+
+            if (focusId is int id)
+            {
+                var target = await query
+                    .Where(c => c.CustomerId == id)
+                    .Select(c => new { c.LastName, c.FirstName, c.CustomerId })
+                    .FirstOrDefaultAsync();
+
+                // Its position in the list order (last name, first name, id) decides its page.
+                if (target != null)
+                {
+                    int before = await query.CountAsync(c =>
+                        string.Compare(c.LastName, target.LastName) < 0 ||
+                        (c.LastName == target.LastName &&
+                         (string.Compare(c.FirstName, target.FirstName) < 0 ||
+                          (c.FirstName == target.FirstName && c.CustomerId < target.CustomerId))));
+
+                    p = before / size + 1;
+                }
+            }
+
+            var items = await query
+                .OrderBy(c => c.LastName)
+                .ThenBy(c => c.FirstName)
+                .ThenBy(c => c.CustomerId)   // a stable order, so no customer appears on two pages
+                .Skip((p - 1) * size)
+                .Take(size)
+                .ToListAsync();
+
+            return Ok(new PagedResult<CustomerListItemDto> { Items = items, Page = p, PageSize = size, TotalCount = total });
+        }
+
         /// <summary>
         /// Customers with their purchase totals, narrowed by the list filters. Filters on the computed
         /// totals (tier, last purchase) run in SQL as part of the same query.

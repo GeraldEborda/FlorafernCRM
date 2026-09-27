@@ -21,6 +21,12 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<List<SaleListItemDto>>(
                 () => _http.GetAsync("api/sales?" + (filter?.ToQueryString() ?? string.Empty)));
 
+        /// <summary>One page of the filtered sales, with totals over all matching sales.</summary>
+        public Task<ApiResult<SalesPageDto>> GetPageAsync(
+            SalesFilter filter, int page, int pageSize = PagedResult<SaleListItemDto>.DefaultPageSize) =>
+            ApiCall.SendAsync<SalesPageDto>(
+                () => _http.GetAsync($"api/sales/page?page={page}&pageSize={pageSize}&" + filter.ToQueryString()));
+
         public Task<ApiResult<List<ProductDto>>> GetProductsAsync() =>
             ApiCall.SendAsync<List<ProductDto>>(
                 () => _http.GetAsync("api/products"));

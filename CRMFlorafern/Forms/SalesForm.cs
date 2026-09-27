@@ -59,6 +59,10 @@ namespace CRMFlorafern
         private readonly System.Windows.Forms.Timer _searchDelay = new() { Interval = 350 };
         private int _requestNo;
 
+        // 25 sales per page, loaded from the server one page at a time.
+        private readonly PagerBar pager = new();
+        private int _page = 1;
+
         private static readonly string[] Periods =
             { "All time", "Today", "Last 7 days", "This month", "Last 30 days", "This year", "Custom range" };
 
@@ -165,12 +169,12 @@ namespace CRMFlorafern
             txtSearch.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             txtSearch.Margin = new Padding(0, 0, 10, 0);
             txtSearch.TextChanged += (_, _) => { _searchDelay.Stop(); _searchDelay.Start(); };
-            _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); _ = LoadAsync(); };
+            _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); FiltersChanged(); };
 
             StyleFilterCombo(cmbStatus);
             cmbStatus.Items.AddRange(new object[] { "All Status", "Fully Paid", "Partial", "Credit" });
             cmbStatus.SelectedIndex = 0;
-            cmbStatus.SelectedIndexChanged += (_, _) => _ = LoadAsync();
+            cmbStatus.SelectedIndexChanged += (_, _) => FiltersChanged();
 
             StyleFilterCombo(cmbPeriod);
             cmbPeriod.Items.AddRange(Periods);
@@ -179,7 +183,7 @@ namespace CRMFlorafern
             {
                 bool custom = cmbPeriod.SelectedItem as string == "Custom range";
                 dtpFrom.Visible = dtpTo.Visible = custom;
-                _ = LoadAsync();
+                FiltersChanged();
             };
 
             foreach (var dtp in new[] { dtpFrom, dtpTo })
@@ -188,7 +192,7 @@ namespace CRMFlorafern
                 dtp.Anchor = AnchorStyles.Left | AnchorStyles.Right;
                 dtp.Margin = new Padding(0, 0, 10, 0);
                 dtp.Visible = false;
-                dtp.ValueChanged += (_, _) => _ = LoadAsync();
+                dtp.ValueChanged += (_, _) => FiltersChanged();
             }
             dtpFrom.Value = DateTime.Today.AddDays(-30);
             dtpTo.Value = DateTime.Today;
@@ -197,7 +201,7 @@ namespace CRMFlorafern
             StyleFilterCombo(cmbBranch);
             cmbBranch.DisplayMember = nameof(BranchDto.Name);
             cmbBranch.Visible = _session.CanChooseBranch;
-            cmbBranch.SelectedIndexChanged += (_, _) => _ = LoadAsync();
+            cmbBranch.SelectedIndexChanged += (_, _) => FiltersChanged();
 
             btnClear.Text = "Clear";
             btnClear.Size = new Size(84, 36);
@@ -242,6 +246,8 @@ namespace CRMFlorafern
                 Padding = new Padding(1, 1, 1, 8)
             };
             gridCard.Controls.Add(grid);
+            gridCard.Controls.Add(pager);
+            pager.PageRequested += page => { _page = page; _ = LoadAsync(); };
 
             // Docking: first added = docked last (Fill).
             Controls.Add(gridCard);
@@ -389,6 +395,13 @@ namespace CRMFlorafern
 
         private bool _resetting;
 
+        /// <summary>A filter changed: the old page number no longer means anything, so start at page 1.</summary>
+        private void FiltersChanged()
+        {
+            _page = 1;
+            _ = LoadAsync();
+        }
+
         private void ClearFilters()
         {
             _resetting = true;   // one reload at the end instead of one per control
@@ -406,7 +419,7 @@ namespace CRMFlorafern
                 _resetting = false;
             }
 
-            _ = LoadAsync();
+            FiltersChanged();
         }
 
         /// <summary>"All branches" plus active branches; starts at the branch picked in the header.</summary>
@@ -447,13 +460,13 @@ namespace CRMFlorafern
 
             try
             {
-                var result = await _service.GetAllAsync(CurrentFilter());
+                var result = await _service.GetPageAsync(CurrentFilter(), _page);
 
                 // A newer filter change started another request; drop this older answer.
                 if (requestNo != _requestNo)
                     return;
 
-                if (!result.Success)
+                if (!result.Success || result.Data == null)
                 {
                     lblCount.Text = "Could not load sales.";
 
@@ -464,14 +477,28 @@ namespace CRMFlorafern
                     return;
                 }
 
-                _all = result.Data ?? new List<SaleListItemDto>();
+                var page = result.Data;
 
-                // The tiles add up the sales that match the filters.
-                lblTotalSales.Text = FloraTheme.Money(_all.Sum(s => s.TotalAmount));
-                lblCollected.Text = FloraTheme.Money(_all.Sum(s => s.AmountPaid));
-                lblOutstanding.Text = FloraTheme.Money(_all.Sum(s => s.RemainingBalance));
+                // The page asked for can be past the end (e.g. after a sale was voided elsewhere): show the last one.
+                if (page.Items.Count == 0 && page.TotalCount > 0 && _page > page.TotalPages)
+                {
+                    _page = page.TotalPages;
+                    _ = LoadAsync();
+                    return;
+                }
+
+                _all = page.Items;
+
+                // The tiles add up every sale that matches the filters, not just this page.
+                lblTotalSales.Text = FloraTheme.Money(page.TotalAmount);
+                lblCollected.Text = FloraTheme.Money(page.TotalPaid);
+                lblOutstanding.Text = FloraTheme.Money(page.TotalOutstanding);
 
                 Populate();
+
+                lblCount.Text = $"{page.TotalCount:N0} transaction{(page.TotalCount == 1 ? "" : "s")}" +
+                                (HasFilters ? " match the filters" : "");
+                pager.SetState(page.Page, page.TotalPages, page.TotalCount, "transactions");
             }
             finally
             {
@@ -505,8 +532,6 @@ namespace CRMFlorafern
 
             grid.ClearSelection();
             grid.ResumeLayout();
-
-            lblCount.Text = $"{list.Count} transaction{(list.Count == 1 ? "" : "s")}" + (HasFilters ? " match the filters" : "");
         }
 
         // =========================================================
