@@ -22,6 +22,49 @@ namespace CRMFlorafern.infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Branch", b =>
+                {
+                    b.Property<int>("BranchId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("BranchId"));
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("ContactNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsMain")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.HasKey("BranchId");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Branches");
+                });
+
             modelBuilder.Entity("CRMFlorafern.domain.Entities.CreditPayment", b =>
                 {
                     b.Property<int>("CreditPaymentId")
@@ -42,6 +85,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -60,9 +106,16 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<int?>("RecordedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.HasKey("CreditPaymentId");
 
+                    b.HasIndex("BranchId");
+
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("CreditPayments");
                 });
@@ -113,7 +166,12 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.HasKey("CustomerId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("Customers");
                 });
@@ -169,6 +227,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -177,6 +238,8 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.HasKey("FeedbackId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("CustomerFeedbacks");
                 });
@@ -207,9 +270,14 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<bool>("ReminderEnabled")
                         .HasColumnType("bit");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.HasKey("CustomerOccasionId");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("CustomerOccasions");
                 });
@@ -254,10 +322,15 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<bool>("PrivacyConsent")
                         .HasColumnType("bit");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.HasKey("CustomerPreferenceId");
 
                     b.HasIndex("CustomerId")
                         .IsUnique();
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("CustomerPreferences");
                 });
@@ -292,7 +365,12 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<int>("PointsRequired")
                         .HasColumnType("int");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.HasKey("LoyaltyRewardId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("LoyaltyRewards");
                 });
@@ -337,6 +415,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -349,7 +430,7 @@ namespace CRMFlorafern.infrastructure.Migrations
 
                     b.HasKey("NotificationId");
 
-                    b.HasIndex("DedupeKey");
+                    b.HasIndex("TenantId", "DedupeKey");
 
                     b.ToTable("Notifications");
                 });
@@ -378,13 +459,16 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.HasKey("ProductId");
 
-                    b.HasIndex("ProductCode")
+                    b.HasIndex("TenantId", "ProductCode")
                         .IsUnique();
 
                     b.ToTable("Products");
@@ -415,6 +499,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -424,6 +511,8 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.HasIndex("ProductId");
 
                     b.HasIndex("SalesTransactionId");
+
+                    b.HasIndex("TenantId");
 
                     b.ToTable("SalesDetails");
                 });
@@ -439,6 +528,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<decimal>("AmountPaid")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BranchId")
+                        .HasColumnType("int");
 
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
@@ -467,6 +559,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("TotalAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -476,11 +571,111 @@ namespace CRMFlorafern.infrastructure.Migrations
 
                     b.HasKey("SalesTransactionId");
 
+                    b.HasIndex("BranchId");
+
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("CustomerId1");
 
+                    b.HasIndex("TenantId");
+
                     b.ToTable("SalesTransactions");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Subscription", b =>
+                {
+                    b.Property<int>("SubscriptionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SubscriptionId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("MonthlyFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime>("StartDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Tier")
+                        .HasColumnType("int");
+
+                    b.HasKey("SubscriptionId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("Subscriptions");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Tenant", b =>
+                {
+                    b.Property<int>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("TenantId"));
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("ContactEmail")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ContactNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<int>("Tier")
+                        .HasColumnType("int");
+
+                    b.HasKey("TenantId");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("Tenants");
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.User", b =>
@@ -490,6 +685,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("UserId"));
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
 
                     b.Property<string>("ContactNumber")
                         .IsRequired()
@@ -531,6 +729,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<int>("Role")
                         .HasColumnType("int");
 
+                    b.Property<int?>("TenantId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("TermsAgreedAt")
                         .HasColumnType("datetime2");
 
@@ -545,21 +746,59 @@ namespace CRMFlorafern.infrastructure.Migrations
 
                     b.HasKey("UserId");
 
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("TenantId");
+
                     b.HasIndex("Username")
                         .IsUnique();
 
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Branch", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", "Tenant")
+                        .WithMany("Branches")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+                });
+
             modelBuilder.Entity("CRMFlorafern.domain.Entities.CreditPayment", b =>
                 {
+                    b.HasOne("CRMFlorafern.domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("CRMFlorafern.domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
+
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Customer", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.CustomerFeedback", b =>
@@ -568,6 +807,12 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("Customer");
                 });
@@ -578,6 +823,12 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .WithMany("Occasions")
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Customer");
@@ -591,7 +842,40 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.LoyaltyReward", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Notification", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Product", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.SalesDetail", b =>
@@ -608,6 +892,12 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Product");
 
                     b.Navigation("SalesTransaction");
@@ -615,6 +905,12 @@ namespace CRMFlorafern.infrastructure.Migrations
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.SalesTransaction", b =>
                 {
+                    b.HasOne("CRMFlorafern.domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("CRMFlorafern.domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -625,7 +921,43 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .WithMany("SalesTransactions")
                         .HasForeignKey("CustomerId1");
 
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
+
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Subscription", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", "Tenant")
+                        .WithMany("Subscriptions")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.User", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", "Tenant")
+                        .WithMany("Users")
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("Tenant");
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.Customer", b =>
@@ -640,6 +972,15 @@ namespace CRMFlorafern.infrastructure.Migrations
             modelBuilder.Entity("CRMFlorafern.domain.Entities.SalesTransaction", b =>
                 {
                     b.Navigation("SalesDetails");
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.Tenant", b =>
+                {
+                    b.Navigation("Branches");
+
+                    b.Navigation("Subscriptions");
+
+                    b.Navigation("Users");
                 });
 #pragma warning restore 612, 618
         }

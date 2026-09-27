@@ -3,27 +3,35 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace CRMFlorafern.infrastructure.data;
 
 /// <summary>
-/// Fills the database with realistic demo data so the Business Intelligence screen has something to analyse:
-/// flower products, about 48 customers (with preferences and birthdays/anniversaries) and 250+ sales
-/// spread over the last 12 months.
+/// Fills a shop with realistic demo data so the Business Intelligence screen has something to analyse:
+/// flower products, customers (with preferences and birthdays/anniversaries) and sales spread over
+/// the last 12 months - 48 customers / 250 sales for Enterprise, fewer for Small and Micro.
 ///
 /// Different customers behave differently on purpose (loyal regulars, customers who went quiet,
 /// one-time buyers, brand-new customers) and sales peak around Valentine's Day, Mother's Day,
 /// Undas and Christmas - this is what makes the analytics and retention actions meaningful.
 ///
-/// It only runs when the database has fewer than 200 sales, and never deletes anything.
+/// Runs once per shop (the caller selects the shop through ITenantContext first). Bigger plans get a
+/// bigger shop, and an Enterprise shop's sales are spread over its branches.
+/// It only runs when the shop has fewer sales than its minimum, and never deletes anything.
 /// Place in: CRMFlorafern.infrastructure/data/DemoDataSeeder.cs
 /// </summary>
 public static class DemoDataSeeder
 {
-    private const int MinimumTransactions = 200;
-    private const int TargetTransactions = 250;
-    private const int TargetCustomers = 48;
+    private record DemoSize(int Customers, int Transactions, int MinimumTransactions);
+
+    private static DemoSize SizeFor(SubscriptionTier tier) => tier switch
+    {
+        SubscriptionTier.Enterprise => new DemoSize(48, 250, 200),
+        SubscriptionTier.Small => new DemoSize(32, 160, 120),
+        _ => new DemoSize(20, 90, 60)
+    };
 
     private enum Profile { Champion, Loyal, Promising, AtRisk, NeedsAttention, Lost, New }
 
@@ -74,11 +82,11 @@ public static class DemoDataSeeder
     private static readonly string[] Arrangements =
         { "Bouquets", "Vase Arrangements", "Centerpieces", "Gift Boxes", "Wreaths", "Potted Plants", "Simple Bouquets" };
 
-    public static async Task SeedAsync(CrmDbContext db)
+    public static async Task SeedAsync(CrmDbContext db, SubscriptionTier tier, IReadOnlyList<int> branchIds)
     {
         try
         {
-            await SeedInternalAsync(db);
+            await SeedInternalAsync(db, SizeFor(tier), (int)tier, branchIds);
         }
         catch (Exception ex)
         {
@@ -87,13 +95,13 @@ public static class DemoDataSeeder
         }
     }
 
-    private static async Task SeedInternalAsync(CrmDbContext db)
+    private static async Task SeedInternalAsync(CrmDbContext db, DemoSize size, int shopNumber, IReadOnlyList<int> branchIds)
     {
         int existingSales = await db.SalesTransactions.CountAsync();
-        if (existingSales >= MinimumTransactions)
+        if (existingSales >= size.MinimumTransactions || branchIds.Count == 0)
             return;
 
-        var rng = new Random(2026);
+        var rng = new Random(2026 + shopNumber);   // a different but repeatable mix per shop
         DateTime now = DateTime.UtcNow;
 
         // ------------------------------------------------- products
@@ -122,7 +130,7 @@ public static class DemoDataSeeder
 
         // ------------------------------------------------- customers
         int customerCount = await db.Customers.CountAsync();
-        int needed = Math.Max(0, TargetCustomers - customerCount);
+        int needed = Math.Max(0, size.Customers - customerCount);
 
         if (needed > 0)
         {
@@ -137,8 +145,9 @@ public static class DemoDataSeeder
 
             for (int i = 0; created < needed && i < 500; i++)
             {
-                string first = FirstNames[i % FirstNames.Length];
-                string last = LastNames[(i * 5 + 3) % LastNames.Length];
+                int n = i + shopNumber * 7;   // shops get different customer names
+                string first = FirstNames[n % FirstNames.Length];
+                string last = LastNames[(n * 5 + 3) % LastNames.Length];
 
                 if (!usedNames.Add((first + " " + last).ToLowerInvariant()))
                     continue;
@@ -266,7 +275,7 @@ public static class DemoDataSeeder
 
         // Make sure we reach the target number of sales.
         int planned = plan.Values.Sum(v => v.Dates.Count);
-        int wanted = Math.Max(0, TargetTransactions - existingSales);
+        int wanted = Math.Max(0, size.Transactions - existingSales);
         var regulars = plan.Where(p => p.Value.Profile is Profile.Champion or Profile.Loyal).Select(p => p.Key).ToList();
 
         while (planned < wanted && regulars.Count > 0)
@@ -280,12 +289,13 @@ public static class DemoDataSeeder
             planned++;
         }
 
-        // Build the sales
+        // Build the sales. Each customer has a home branch where most of their sales happen.
         var newSales = new List<SalesTransaction>();
 
         foreach (var (customer, entry) in plan)
         {
             var dates = entry.Dates.OrderBy(d => d).ToList();
+            int homeBranchId = branchIds[customer.CustomerId % branchIds.Count];
 
             foreach (var rawDate in dates)
             {
@@ -323,6 +333,7 @@ public static class DemoDataSeeder
                 newSales.Add(new SalesTransaction
                 {
                     CustomerId = customer.CustomerId,
+                    BranchId = rng.Next(100) < 85 ? homeBranchId : branchIds[rng.Next(branchIds.Count)],
                     TransactionDate = date,
                     Subtotal = total,
                     Discount = 0m,

@@ -1,16 +1,28 @@
 using CRMFlorafern.domain.Entities;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
-using System.Reflection.Emit;
 
 namespace CRMFlorafern.infrastructure.data
 {
     public class CrmDbContext : DbContext
     {
-        public CrmDbContext(DbContextOptions<CrmDbContext> options)
+        private readonly ITenantContext _tenant;
+
+        public CrmDbContext(DbContextOptions<CrmDbContext> options, ITenantContext tenant)
             : base(options)
         {
+            _tenant = tenant;
         }
 
+        /// <summary>
+        /// Used by the global query filters. It must be a member of the context (not a captured local)
+        /// so EF reads it again for every query instead of baking in the value from the first one.
+        /// </summary>
+        private int? CurrentTenantId => _tenant.TenantId;
+
+        public DbSet<Tenant> Tenants => Set<Tenant>();
+        public DbSet<Branch> Branches => Set<Branch>();
+        public DbSet<Subscription> Subscriptions => Set<Subscription>();
         public DbSet<Customer> Customers => Set<Customer>();
         public DbSet<CustomerPreference> CustomerPreferences => Set<CustomerPreference>();
         public DbSet<CustomerOccasion> CustomerOccasions => Set<CustomerOccasion>();
@@ -30,6 +42,49 @@ namespace CRMFlorafern.infrastructure.data
 
             base.OnModelCreating(builder);
 
+            // TENANT (a subscribed shop)
+            builder.Entity<Tenant>(e =>
+            {
+                e.HasKey(t => t.TenantId);
+                e.Property(t => t.Name).IsRequired().HasMaxLength(150);
+                e.Property(t => t.Slug).IsRequired().HasMaxLength(60);
+                e.Property(t => t.Tier).HasConversion<int>();
+                e.Property(t => t.ContactEmail).HasMaxLength(200);
+                e.Property(t => t.ContactNumber).HasMaxLength(30);
+                e.Property(t => t.Address).HasMaxLength(300);
+                e.HasIndex(t => t.Slug).IsUnique();
+            });
+
+            // BRANCH
+            builder.Entity<Branch>(e =>
+            {
+                e.HasKey(b => b.BranchId);
+                e.Property(b => b.Name).IsRequired().HasMaxLength(100);
+                e.Property(b => b.Address).HasMaxLength(300);
+                e.Property(b => b.ContactNumber).HasMaxLength(30);
+                e.HasIndex(b => new { b.TenantId, b.Name }).IsUnique();
+
+                e.HasOne(b => b.Tenant)
+                    .WithMany(t => t.Branches)
+                    .HasForeignKey(b => b.TenantId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            // SUBSCRIPTION
+            builder.Entity<Subscription>(e =>
+            {
+                e.HasKey(s => s.SubscriptionId);
+                e.Property(s => s.Tier).HasConversion<int>();
+                e.Property(s => s.MonthlyFee).HasPrecision(18, 2);
+                e.Property(s => s.Status).IsRequired().HasMaxLength(20);
+                e.Property(s => s.Notes).HasMaxLength(300);
+
+                e.HasOne(s => s.Tenant)
+                    .WithMany(t => t.Subscriptions)
+                    .HasForeignKey(s => s.TenantId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
             // USER
             builder.Entity<User>(e =>
             {
@@ -43,7 +98,18 @@ namespace CRMFlorafern.infrastructure.data
                 e.Property(u => u.PasswordHash).IsRequired();
                 e.Property(u => u.PasswordSalt).IsRequired();
                 e.Property(u => u.Role).HasConversion<int>();
-                e.HasIndex(u => u.Username).IsUnique();
+                e.HasIndex(u => u.Username).IsUnique();   // usernames stay unique across all shops
+
+                // Users are not tenant-filtered: sign-in has to find a user before the shop is known.
+                e.HasOne(u => u.Tenant)
+                    .WithMany(t => t.Users)
+                    .HasForeignKey(u => u.TenantId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasOne(u => u.Branch)
+                    .WithMany()
+                    .HasForeignKey(u => u.BranchId)
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
 
@@ -136,7 +202,8 @@ namespace CRMFlorafern.infrastructure.data
                 entity.Property(x => x.UnitPrice)
                     .HasPrecision(18, 2);
 
-                entity.HasIndex(x => x.ProductCode)
+                // Codes only need to be unique within a shop.
+                entity.HasIndex(x => new { x.TenantId, x.ProductCode })
                     .IsUnique();
             });
 
@@ -173,6 +240,11 @@ namespace CRMFlorafern.infrastructure.data
                     .WithOne(x => x.SalesTransaction)
                     .HasForeignKey(x => x.SalesTransactionId)
                     .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(x => x.Branch)
+                    .WithMany()
+                    .HasForeignKey(x => x.BranchId)
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
             // SALES DETAIL
@@ -206,7 +278,7 @@ namespace CRMFlorafern.infrastructure.data
                 entity.Property(x => x.Status).HasMaxLength(20).IsRequired();
                 entity.Property(x => x.DedupeKey).HasMaxLength(100);
 
-                entity.HasIndex(x => x.DedupeKey);
+                entity.HasIndex(x => new { x.TenantId, x.DedupeKey });
             });
 
 
@@ -224,6 +296,11 @@ namespace CRMFlorafern.infrastructure.data
                 entity.HasOne(x => x.Customer)
                     .WithMany()
                     .HasForeignKey(x => x.CustomerId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(x => x.Branch)
+                    .WithMany()
+                    .HasForeignKey(x => x.BranchId)
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
@@ -255,8 +332,88 @@ namespace CRMFlorafern.infrastructure.data
                     .OnDelete(DeleteBehavior.SetNull);
             });
 
-
-
+            // MULTI-TENANCY: every shop-owned table gets a TenantId foreign key and a filter,
+            // so each query only sees the signed-in shop's rows. The Super Admin's cross-shop
+            // screens opt out with IgnoreQueryFilters().
+            ConfigureTenantOwned<Branch>(builder, hasTenantNavigation: true);
+            ConfigureTenantOwned<Subscription>(builder, hasTenantNavigation: true);
+            ConfigureTenantOwned<Customer>(builder);
+            ConfigureTenantOwned<CustomerPreference>(builder);
+            ConfigureTenantOwned<CustomerOccasion>(builder);
+            ConfigureTenantOwned<Product>(builder);
+            ConfigureTenantOwned<SalesTransaction>(builder);
+            ConfigureTenantOwned<SalesDetail>(builder);
+            ConfigureTenantOwned<CreditPayment>(builder);
+            ConfigureTenantOwned<LoyaltyReward>(builder);
+            ConfigureTenantOwned<CustomerFeedback>(builder);
+            ConfigureTenantOwned<Notification>(builder);
         }
+
+        private void ConfigureTenantOwned<T>(ModelBuilder builder, bool hasTenantNavigation = false)
+            where T : class, ITenantOwned
+        {
+            var entity = builder.Entity<T>();
+
+            // Branch and Subscription configure their FK (with navigation) above.
+            if (!hasTenantNavigation)
+            {
+                entity.HasOne<Tenant>()
+                    .WithMany()
+                    .HasForeignKey(x => x.TenantId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            }
+
+            entity.HasQueryFilter(x => x.TenantId == CurrentTenantId);
+        }
+
+        // =========================================================
+        // Stamp TenantId / BranchId on new rows
+        // =========================================================
+
+        public override int SaveChanges(bool acceptAllChangesOnSuccess)
+        {
+            StampNewRows();
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+
+        public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+        {
+            StampNewRows();
+            return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+
+        /// <summary>
+        /// Fills in TenantId (and BranchId on sales and payments) for rows being added, so controllers
+        /// never have to. A value that was set explicitly (e.g. by the Super Admin or a seeder) is kept.
+        /// </summary>
+        private void StampNewRows()
+        {
+            foreach (var entry in ChangeTracker.Entries())
+            {
+                if (entry.State != EntityState.Added)
+                    continue;
+
+                if (entry.Entity is ITenantOwned owned && owned.TenantId == 0)
+                {
+                    owned.TenantId = _tenant.TenantId ?? throw new InvalidOperationException(
+                        $"Cannot save a new {entry.Entity.GetType().Name}: no shop (tenant) is selected.");
+                }
+
+                switch (entry.Entity)
+                {
+                    case SalesTransaction sale when sale.BranchId == 0:
+                        sale.BranchId = RequireBranch(nameof(SalesTransaction));
+                        break;
+
+                    case CreditPayment payment when payment.BranchId == 0:
+                        payment.BranchId = RequireBranch(nameof(CreditPayment));
+                        break;
+                }
+            }
+        }
+
+        private int RequireBranch(string entityName) =>
+            _tenant.BranchId ?? throw new InvalidOperationException(
+                $"Cannot save a new {entityName}: no branch is selected.");
     }
 }
