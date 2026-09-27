@@ -21,6 +21,7 @@ namespace CRMFlorafern.api.Controllers;
 [ApiController]
 [Route("api/loyalty")]
 [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
+[RequireFeature(Feature.Actions)]   // Small and Enterprise plans
 public class LoyaltyController : ControllerBase
 {
     private readonly CrmDbContext _db;

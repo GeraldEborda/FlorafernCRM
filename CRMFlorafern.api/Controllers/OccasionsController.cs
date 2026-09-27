@@ -96,6 +96,7 @@ public class OccasionsController : ControllerBase
     // =============================================================
 
     [HttpPost("{id:int}/reminder")]
+    [RequireFeature(Feature.Actions)]   // viewing occasions is on every plan; sending reminders is not
     public async Task<ActionResult<NotificationDto>> SendReminder(
         int id,
         [FromBody] SendReminderRequest? request)

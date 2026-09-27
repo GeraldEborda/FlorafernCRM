@@ -1,8 +1,8 @@
 ﻿using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CRMFlorafern.api.Security;
@@ -13,8 +13,11 @@ namespace CRMFlorafern.api.Security;
 ///   [SessionAuth]                                  any signed-in user
 ///   [SessionAuth(UserRole.Owner, UserRole.Manager)] only Owner or Manager
 ///
-/// Returns 401 when the token is missing/expired/unknown and 403 when the role is not allowed.
+/// Returns 401 when the token is missing/expired/unknown, and 403 when the role is not allowed or the
+/// user's shop is deactivated or its subscription has expired. On success it selects the user's shop
+/// in ITenantContext, so all queries in the request are limited to that shop.
 /// It can be placed on a controller or on a single action (both are checked).
+/// Plan-based limits are a separate attribute: see RequireFeatureAttribute.
 ///
 /// Place in: CRMFlorafern.api/Security/SessionAuthAttribute.cs
 /// </summary>
@@ -51,18 +54,24 @@ public sealed class SessionAuthAttribute : Attribute, IAsyncActionFilter
 
         var db = http.RequestServices.GetRequiredService<CrmDbContext>();
 
-        var user = await db.Users
-            .AsNoTracking()
-            .Where(u => u.UserId == userId)
-            .Select(u => new { u.Role, u.IsActive })
-            .FirstOrDefaultAsync();
+        var user = await ShopAccess.LoadAsync(db, userId);
 
-        if (user is null || !user.IsActive)
+        if (user is null || !user.UserIsActive)
         {
             context.Result = new UnauthorizedObjectResult(new
             {
                 message = "Your account is not active. Please sign in again."
             });
+            return;
+        }
+
+        // Shop deactivated or subscription expired: the session is valid, but the shop may not be used.
+        if (user.DenialReason is string reason)
+        {
+            context.Result = new ObjectResult(new { message = reason })
+            {
+                StatusCode = StatusCodes.Status403Forbidden
+            };
             return;
         }
 
@@ -80,6 +89,9 @@ public sealed class SessionAuthAttribute : Attribute, IAsyncActionFilter
 
         http.Items[UserIdKey] = userId;
         http.Items[UserRoleKey] = user.Role;
+
+        // From here on, every CrmDbContext query in this request only sees this user's shop.
+        user.ApplyTo(http.RequestServices.GetRequiredService<ITenantContext>());
 
         await next();
     }

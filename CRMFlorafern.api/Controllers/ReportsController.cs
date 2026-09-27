@@ -21,6 +21,7 @@ namespace CRMFlorafern.api.Controllers;
 [ApiController]
 [Route("api/reports")]
 [SessionAuth(UserRole.Owner, UserRole.Manager)]
+[RequireFeature(Feature.BusinessIntelligence)]   // Small and Enterprise plans
 public class ReportsController : ControllerBase
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;

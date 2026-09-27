@@ -16,6 +16,7 @@ namespace CRMFlorafern.api.Controllers;
 [ApiController]
 [Route("api/bi")]
 [SessionAuth(UserRole.Owner, UserRole.Manager)]
+[RequireFeature(Feature.BusinessIntelligence)]   // Small and Enterprise plans (retention actions come with it)
 public class BusinessIntelligenceController : ControllerBase
 {
     private const string Champions = "Champions";

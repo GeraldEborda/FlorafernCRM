@@ -90,6 +90,7 @@ public class NotificationsController : ControllerBase
     // =============================================================
 
     [HttpPost("send-pending")]
+    [RequireFeature(Feature.Actions)]   // viewing notifications is on every plan; sending reminders is not
     public async Task<IActionResult> SendPending()
     {
         var pending = await _db.Notifications
