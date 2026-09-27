@@ -86,9 +86,12 @@ namespace CRMFlorafern.Components
                 const int iconSize = 16;
                 const int gap = 8;
 
+                // Measure WITHOUT EndEllipsis: with it (and no size limit) the measured width comes out far too
+                // small, which centred icon + text for a short label and cut the real text off with "...".
                 int textWidth = string.IsNullOrEmpty(Text)
                     ? 0
-                    : TextRenderer.MeasureText(g, Text, Font, Size.Empty, flags | TextFormatFlags.SingleLine).Width;
+                    : TextRenderer.MeasureText(g, Text, Font, Size.Empty,
+                        TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
 
                 int total = iconSize + (textWidth > 0 ? gap + textWidth : 0);
                 int x = Math.Max(6, (Width - total) / 2);

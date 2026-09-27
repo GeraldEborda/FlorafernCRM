@@ -436,6 +436,7 @@ namespace CRMFlorafern.Forms
                 }
             }
 
+            FitSidebarToLabels();
             flpMenu.ResumeLayout();
 
             if (first != null)
@@ -458,6 +459,31 @@ namespace CRMFlorafern.Forms
                 "Florist" => FloristItems,
                 _ => FloristItems
             };
+        }
+
+        /// <summary>
+        /// Widens the sidebar so the longest menu label fits in full. Text grows with the Windows display
+        /// scale (125%, 150%...) while the old fixed 190px buttons did not, which cut labels off with "...".
+        /// Measured in bold, because the active item is drawn bold.
+        /// </summary>
+        private void FitSidebarToLabels()
+        {
+            const int iconArea = 44, lockOrDotArea = 22, breathingRoom = 8;
+
+            var buttons = flpMenu.Controls.OfType<NavButton>().ToList();
+            if (buttons.Count == 0)
+                return;
+
+            int longest = buttons.Max(b => TextRenderer.MeasureText(b.Text, FloraTheme.CachedBold(9.5F), Size.Empty,
+                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width);
+
+            int buttonWidth = Math.Max(190, longest + iconArea + lockOrDotArea + breathingRoom);
+
+            foreach (Control c in flpMenu.Controls)
+                c.Width = buttonWidth;   // menu items and section captions
+
+            // Menu padding (10 + 10), room for a scrollbar, and a small margin - as the original 232 = 190 + 42.
+            pnlSidebar.Width = buttonWidth + 42;
         }
 
         private static Label CreateSectionLabel(string text)
