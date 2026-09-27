@@ -1,0 +1,223 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using CRMFlorafern.Components;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Enums;
+using CRMFlorafern.Services;
+using CRMFlorafern.Session;
+using CRMFlorafern.Theme;
+
+namespace CRMFlorafern
+{
+    /// <summary>
+    /// Users (staff management). Owner: add Manager/Florist accounts, edit them, set their branch
+    /// (Enterprise), (de)activate them and reset passwords. Manager: view only.
+    /// </summary>
+    public class UsersForm : Form
+    {
+        private readonly UserService _service;
+        private readonly BranchService _branches;
+        private readonly SessionContext _session;
+
+        private readonly DataGridView grid;
+        private readonly RoundedButton btnEdit = PageKit.Button("Edit", 90);
+        private readonly RoundedButton btnToggle = PageKit.Button("Deactivate", 120);
+        private readonly RoundedButton btnPassword = PageKit.Button("Reset Password", 150);
+
+        public UsersForm(ApiClient api, SessionContext session)
+        {
+            _service = new UserService(api);
+            _branches = new BranchService(api);
+            _session = session;
+
+            grid = _session.Has(Feature.Branching)
+                ? PageKit.Grid(("NAME", 22), ("USERNAME", 15), ("ROLE", 10), ("BRANCH", 15), ("CONTACT", 14), ("LAST SIGN-IN", 14), ("STATUS", 10))
+                : PageKit.Grid(("NAME", 25), ("USERNAME", 18), ("ROLE", 12), ("CONTACT", 17), ("LAST SIGN-IN", 16), ("STATUS", 12));
+
+            BuildUi();
+
+            Load += async (_, _) => await LoadAsync();
+        }
+
+        private bool CanManage => _session.IsOwner;
+
+        private void BuildUi()
+        {
+            SuspendLayout();
+            PageKit.SetupPage(this, "Users");
+
+            var btnNew = PageKit.Button("New Staff", 140, primary: true, icon: IconKind.UserPlus);
+            btnNew.Visible = CanManage;
+            btnNew.Click += async (_, _) => await EditAsync(null);
+
+            btnEdit.Click += async (_, _) => { if (Selected() is StaffUserDto u) await EditAsync(u); };
+            btnToggle.Click += async (_, _) => await ToggleAsync();
+            btnPassword.Click += async (_, _) => await ResetPasswordAsync();
+
+            grid.CellFormatting += Grid_CellFormatting;
+            grid.SelectionChanged += (_, _) => UpdateButtons();
+            grid.CellDoubleClick += async (_, e) =>
+            {
+                if (CanManage && e.RowIndex >= 0 && Selected() is StaffUserDto u)
+                    await EditAsync(u);
+            };
+
+            var buttons = CanManage ? new Control[] { btnEdit, btnToggle, btnPassword } : Array.Empty<Control>();
+
+            Controls.Add(PageKit.Card("STAFF ACCOUNTS", grid, buttons));
+            Controls.Add(PageKit.Header("Users",
+                CanManage ? "Your shop's staff accounts: who can sign in, and what they can do" : "Your shop's staff accounts",
+                btnNew));
+
+            ResumeLayout(false);
+            PerformLayout();
+        }
+
+        private async Task LoadAsync()
+        {
+            Cursor = Cursors.WaitCursor;
+
+            try
+            {
+                var result = await _service.GetAllAsync();
+
+                if (!result.Success || result.Data == null)
+                {
+                    MessageBox.Show(this, result.Message, "Unable to load staff",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                Fill(result.Data);
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+                UpdateButtons();
+            }
+        }
+
+        private void Fill(List<StaffUserDto> users)
+        {
+            int? keep = Selected()?.UserId;
+            bool branches = _session.Has(Feature.Branching);
+
+            grid.Rows.Clear();
+
+            foreach (var u in users)
+            {
+                var cells = new List<object>
+                {
+                    u.UserId == _session.UserId ? $"{u.FullName}  (you)" : u.FullName,
+                    u.Username,
+                    u.Role
+                };
+
+                if (branches)
+                    cells.Add(u.BranchName);
+
+                cells.Add(string.IsNullOrWhiteSpace(u.ContactNumber) ? FloraTheme.Dash : u.ContactNumber);
+                cells.Add(u.LastLoginAt?.ToLocalTime().ToString("MMM d, yyyy h:mm tt") ?? "Never");
+                cells.Add(u.IsActive ? "Active" : "Inactive");
+
+                int i = grid.Rows.Add(cells.ToArray());
+                grid.Rows[i].Tag = u;
+                grid.Rows[i].Selected = u.UserId == keep;
+            }
+
+            if (keep == null)
+                grid.ClearSelection();
+        }
+
+        private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.CellStyle == null || grid.Rows[e.RowIndex].Tag is not StaffUserDto u)
+                return;
+
+            if (e.ColumnIndex == 0)
+                e.CellStyle.Font = FloraTheme.Bold(9F);
+
+            if (e.ColumnIndex == grid.Columns.Count - 1)
+                e.CellStyle.ForeColor = u.IsActive ? FloraTheme.Success : FloraTheme.TextMuted;
+            else if (!u.IsActive)
+                e.CellStyle.ForeColor = FloraTheme.TextMuted;
+        }
+
+        private StaffUserDto? Selected() =>
+            grid.SelectedRows.Count > 0 ? grid.SelectedRows[0].Tag as StaffUserDto : null;
+
+        private void UpdateButtons()
+        {
+            var u = Selected();
+            bool staff = u != null && u.Role != "Owner";
+
+            btnEdit.Enabled = u != null;
+            btnToggle.Enabled = staff;
+            btnPassword.Enabled = staff;
+            btnToggle.Text = u is { IsActive: false } ? "Activate" : "Deactivate";
+        }
+
+        private async Task EditAsync(StaffUserDto? user)
+        {
+            // Enterprise shops pick a branch; everyone else works at the main branch.
+            var branches = new List<BranchDto>();
+
+            if (_session.Has(Feature.Branching))
+            {
+                var result = await _branches.GetAllAsync();
+                if (result.Success && result.Data != null)
+                    branches = result.Data.Where(b => b.IsActive).ToList();
+            }
+
+            using var dialog = new UserEditForm(_service, user, branches, _session.Has(Feature.Branching));
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                await LoadAsync();
+        }
+
+        private async Task ToggleAsync()
+        {
+            if (Selected() is not StaffUserDto u || u.Role == "Owner")
+                return;
+
+            bool activate = !u.IsActive;
+
+            if (!activate)
+            {
+                var confirm = MessageBox.Show(this,
+                    $"Deactivate {u.FullName}?\n\nThey will be signed out and cannot sign in until you activate the account again.",
+                    "Deactivate account", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+                if (confirm != DialogResult.Yes)
+                    return;
+            }
+
+            var result = await _service.SetActiveAsync(u.UserId, activate);
+
+            if (!result.Success)
+            {
+                MessageBox.Show(this, result.Message, "Account status", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            await LoadAsync();
+        }
+
+        private async Task ResetPasswordAsync()
+        {
+            if (Selected() is not StaffUserDto u || u.Role == "Owner")
+                return;
+
+            using var dialog = new ResetPasswordForm(_service, u);
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                MessageBox.Show(this, $"{u.FullName}'s password was changed. Give them the new password.",
+                    "Reset Password", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+    }
+}
