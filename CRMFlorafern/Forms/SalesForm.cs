@@ -316,7 +316,7 @@ namespace CRMFlorafern
 
             grid.Columns.Add(Col(ColTxn, "TRANSACTION", 110, DataGridViewContentAlignment.MiddleLeft, 130));
             grid.Columns.Add(Col(ColCustomer, "CUSTOMER", 120, DataGridViewContentAlignment.MiddleLeft, 130));
-            grid.Columns.Add(Col(ColItems, "ITEMS", 200, DataGridViewContentAlignment.MiddleLeft, 160));
+            grid.Columns.Add(Col(ColItems, "ITEMS", 200, DataGridViewContentAlignment.MiddleLeft, 120));
             grid.Columns.Add(Col(ColTotal, "TOTAL", 70, DataGridViewContentAlignment.MiddleRight, 85));
             grid.Columns.Add(Col(ColPaid, "PAID", 70, DataGridViewContentAlignment.MiddleRight, 85));
             grid.Columns.Add(Col(ColBalance, "BALANCE", 70, DataGridViewContentAlignment.MiddleRight, 85));

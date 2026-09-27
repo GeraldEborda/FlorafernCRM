@@ -349,7 +349,7 @@ namespace CRMFlorafern
             if (_tiles[3] == null)
                 return;
 
-            int w = Math.Max(640, pnlRight.ClientSize.Width - 2);
+            int w = Math.Max(640, PageKit.UsableWidth(pnlRight) - 2);
             int y = 0;
 
             cardConfig.SetBounds(0, y, w, 156);

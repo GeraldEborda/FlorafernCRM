@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
@@ -137,12 +137,16 @@ namespace CRMFlorafern
                 txtOwnerPassword.UseSystemPasswordChar = true;
             }
 
+            // The error line sits below the last row of fields and the dialog grows to fit, so a message can
+            // never cover the Username / Password boxes.
+            y += 70;
+            ClientSize = new Size(ClientSize.Width, y + 34 + 12 + 56);
             int bottom = ClientSize.Height;
 
             lblError.ForeColor = FloraTheme.Danger;
             lblError.AutoSize = false;
             lblError.Size = new Size(452, 34);
-            lblError.Location = new Point(Left1, bottom - 94);
+            lblError.Location = new Point(Left1, y);
             lblError.Visible = false;
             Controls.Add(lblError);
 

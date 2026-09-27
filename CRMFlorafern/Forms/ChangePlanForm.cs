@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
@@ -92,20 +92,21 @@ namespace CRMFlorafern
             lblFeatures.ForeColor = FloraTheme.TextMuted;
             lblFeatures.Font = FloraTheme.Regular(8.5F);
             lblFeatures.AutoSize = false;
-            lblFeatures.Size = new Size(412, 36);
+            lblFeatures.UseMnemonic = false;   // "Sales & Credit" - otherwise the & is swallowed
+            lblFeatures.Size = new Size(412, 46);   // room for three lines of plain-English feature names
             lblFeatures.Location = new Point(24, 142);
             Controls.Add(lblFeatures);
 
-            Caption("Plan Ends", 24, 184);
+            Caption("Plan Ends", 24, 194);
             dtpEnd.Format = DateTimePickerFormat.Long;
             dtpEnd.ShowCheckBox = true;   // unchecked = no end date
             dtpEnd.Value = DateTime.Today.AddYears(1);
-            dtpEnd.Location = new Point(24, 204);
-            dtpEnd.Width = 200;
+            dtpEnd.Location = new Point(24, 214);
+            dtpEnd.Width = 240;   // the long date ("Wednesday, September 27, 2027") plus the checkbox
             Controls.Add(dtpEnd);
 
-            Caption("Notes", 24, 244);
-            txtNotes.Location = new Point(24, 264);
+            Caption("Notes", 24, 254);
+            txtNotes.Location = new Point(24, 274);
             txtNotes.Width = 412;
             txtNotes.Multiline = true;
             txtNotes.Height = 70;
@@ -116,7 +117,7 @@ namespace CRMFlorafern
             lblError.ForeColor = FloraTheme.Danger;
             lblError.AutoSize = false;
             lblError.Size = new Size(412, 34);
-            lblError.Location = new Point(24, 346);
+            lblError.Location = new Point(24, 356);
             lblError.Visible = false;
             Controls.Add(lblError);
 
@@ -157,7 +158,7 @@ namespace CRMFlorafern
                 return;
 
             txtFee.Text = TierFeatures.DefaultMonthlyFee(tier).ToString("0.##", CultureInfo.InvariantCulture);
-            lblFeatures.Text = "Includes: " + string.Join(", ", TierFeatures.For(tier));
+            lblFeatures.Text = "Includes: " + string.Join(", ", TierFeatures.For(tier).Select(MySubscriptionForm.FeatureLabel));
 
             btnSave.Text = tier == _currentTier ? "Renew Plan"
                 : tier > _currentTier ? "Upgrade"

@@ -24,7 +24,7 @@ namespace CRMFlorafern
 
         private readonly ChipPicker chipFilter = new(Filters, 500);
         private readonly DataGridView grid = PageKit.Grid(
-            ("SHOP", 22), ("PLAN", 10), ("STARTED", 12), ("ENDS", 12), ("FEE / MONTH", 11), ("STATUS", 10), ("NOTES", 23));
+            ("SHOP", 20), ("PLAN", 12), ("STARTED", 12), ("ENDS", 12), ("FEE / MONTH", 11), ("STATUS", 10), ("NOTES", 23));
 
         private readonly RoundedButton btnPlan = PageKit.Button("Change Plan", 130);
         private readonly RoundedButton btnCancelSub = PageKit.Button("Cancel Subscription", 170);

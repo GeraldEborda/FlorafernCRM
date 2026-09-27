@@ -74,12 +74,18 @@ namespace CRMFlorafern.Components
             g.Clear(FloraTheme.BackdropOf(Parent));
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            var plot = new Rectangle(56, 12, Width - 56 - 16, Height - 12 - 40);
+            // 24px above the plot so the value label over the tallest bar is not cut off at the top edge.
+            var plot = new Rectangle(56, 24, Width - 56 - 16, Height - 24 - 40);
             if (plot.Width < 60 || plot.Height < 40)
                 return;
 
             decimal max = _data.Count > 0 ? _data.Max(d => d.Value) : 0m;
             decimal top = NiceCeiling(max);
+
+            // Counts are whole numbers: keep the top a multiple of 4 so each of the 4 grid lines is a whole
+            // number too (a top of 1 used to label the lines 0, 0, 1, 1, 1).
+            if (!IsMoney)
+                top = Math.Max(4m, Math.Ceiling(top / 4m) * 4m);
 
             using (var gridPen = new Pen(Color.FromArgb(238, 238, 244)))
             {

@@ -1,4 +1,4 @@
-using System.Drawing;
+﻿using System.Drawing;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
 using CRMFlorafern.Theme;
@@ -108,18 +108,46 @@ namespace CRMFlorafern
             FloraTheme.StyleGrid(grid);
             grid.AutoGenerateColumns = false;
 
+            var headerStyle = grid.ColumnHeadersDefaultCellStyle;
+
             foreach (var (header, weight) in columns)
             {
+                // Never let a fill column get narrower than its own header text (e.g. "CUSTOMERS" -> "CUSTOM...").
+                int headerWidth = TextRenderer.MeasureText(header, headerStyle.Font ?? grid.Font, Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
+
                 grid.Columns.Add(new DataGridViewTextBoxColumn
                 {
                     HeaderText = header,
                     FillWeight = weight,
+                    MinimumWidth = headerWidth + headerStyle.Padding.Horizontal + 12,
                     AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
                     SortMode = DataGridViewColumnSortMode.NotSortable
                 });
             }
 
             return grid;
+        }
+
+        /// <summary>
+        /// Draws a centred message across the whole grid while it has no rows. (Putting the message in the
+        /// first cell of a fake row cut it off at that column's width.)
+        /// </summary>
+        public static void EmptyMessage(DataGridView grid, string message)
+        {
+            grid.Paint += (_, e) =>
+            {
+                if (grid.Rows.Count > 0)
+                    return;
+
+                var area = new Rectangle(0, grid.ColumnHeadersHeight, grid.ClientSize.Width,
+                    grid.ClientSize.Height - grid.ColumnHeadersHeight);
+                TextRenderer.DrawText(e.Graphics, message, FloraTheme.CachedRegular(9F), area, FloraTheme.TextMuted,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak |
+                    TextFormatFlags.NoPrefix);
+            };
+            grid.RowsAdded += (_, _) => grid.Invalidate();
+            grid.RowsRemoved += (_, _) => grid.Invalidate();
         }
 
         /// <summary>A row of equally wide stat tiles. Dock: Top.</summary>
@@ -207,6 +235,14 @@ namespace CRMFlorafern
 
             Hook(target);
         }
+
+        /// <summary>
+        /// Width available for content in a scrolling panel, keeping room for the vertical scrollbar even
+        /// before it appears. Laying out to the full client width made content 17px too wide as soon as the
+        /// vertical scrollbar showed up, which added a needless horizontal scrollbar.
+        /// </summary>
+        public static int UsableWidth(ScrollableControl panel) =>
+            panel.ClientSize.Width - (panel.VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth);
 
         /// <summary>Standard page setup for a module shown inside MainForm.</summary>
         public static void SetupPage(Form form, string title)

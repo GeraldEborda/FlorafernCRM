@@ -240,8 +240,8 @@ namespace CRMFlorafern
             grid.RowTemplate.Height = 58;
             grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
 
-            grid.Columns.Add(TextColumn(ColCustomer, "CUSTOMER", 200, DataGridViewContentAlignment.MiddleLeft, 190));
-            grid.Columns.Add(TextColumn(ColContact, "CONTACT", 190, DataGridViewContentAlignment.MiddleLeft, 170));
+            grid.Columns.Add(TextColumn(ColCustomer, "CUSTOMER", 200, DataGridViewContentAlignment.MiddleLeft, 160));
+            grid.Columns.Add(TextColumn(ColContact, "CONTACT", 190, DataGridViewContentAlignment.MiddleLeft, 150));
             grid.Columns.Add(TextColumn(ColPurchases, "PURCHASES", 90, DataGridViewContentAlignment.MiddleRight, 115));
             grid.Columns.Add(TextColumn(ColSpent, "SPENT", 90, DataGridViewContentAlignment.MiddleRight, 90));
             grid.Columns.Add(TextColumn(ColTier, "TIER", 70, DataGridViewContentAlignment.MiddleCenter, 80));

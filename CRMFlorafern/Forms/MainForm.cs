@@ -131,6 +131,9 @@ namespace CRMFlorafern.Forms
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1280, 800);
             MinimumSize = new Size(1100, 700);
+            // Wide grids (Customers, Credit & Balances) need more than 1280px to show every column without
+            // scrolling, and at 125% scaling there is room for it once the window fills the screen.
+            WindowState = FormWindowState.Maximized;
             BackColor = FloraTheme.SoftBackground;
             Font = FloraTheme.Regular(9F);
 

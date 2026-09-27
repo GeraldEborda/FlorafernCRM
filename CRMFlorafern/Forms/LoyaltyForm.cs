@@ -264,7 +264,7 @@ namespace CRMFlorafern
             if (_tiles[3] == null)
                 return;
 
-            int w = Math.Max(700, pageDashboard.ClientSize.Width - 4);
+            int w = Math.Max(700, PageKit.UsableWidth(pageDashboard) - 4);
             int tileW = (w - 3 * 16) / 4;
 
             for (int i = 0; i < 4; i++)
@@ -272,7 +272,8 @@ namespace CRMFlorafern
 
             int profileHeight = Math.Max(200, pageDashboard.ClientSize.Height - 88 - 16);
             cardProfiles.SetBounds(0, 88 + 16, w, profileHeight);
-            pnlProfiles.SetBounds(1, 60, w - 2, profileHeight - 60 - 8);
+            // Inset like the card title so avatars and "396 pts" do not touch the card border.
+            pnlProfiles.SetBounds(16, 60, w - 32, profileHeight - 60 - 8);
         }
 
         // ---------------------------------------------------------

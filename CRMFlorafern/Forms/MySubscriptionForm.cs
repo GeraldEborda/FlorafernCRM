@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -126,7 +126,8 @@ namespace CRMFlorafern
             }
         }
 
-        private static string FeatureLabel(Feature feature) => feature switch
+        /// <summary>Plain-English name of a plan feature (also used by the Super Admin's Change Plan dialog).</summary>
+        internal static string FeatureLabel(Feature feature) => feature switch
         {
             Feature.MainTransaction => "Sales & Credit",
             Feature.DataCollection => "Customers, Occasions & Feedback",

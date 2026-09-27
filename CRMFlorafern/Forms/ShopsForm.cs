@@ -19,8 +19,8 @@ namespace CRMFlorafern
         private readonly AdminService _service;
 
         private readonly DataGridView grid = PageKit.Grid(
-            ("SHOP", 22), ("CODE", 13), ("PLAN", 10), ("STATUS", 9), ("BRANCHES", 8),
-            ("STAFF", 7), ("CUSTOMERS", 9), ("TOTAL SALES", 12), ("PLAN ENDS", 10));
+            ("SHOP", 20), ("CODE", 11), ("PLAN", 11), ("STATUS", 9), ("BRANCHES", 9),
+            ("STAFF", 7), ("CUSTOMERS", 10), ("TOTAL SALES", 13), ("PLAN ENDS", 10));
 
         private readonly RoundedButton btnEdit = PageKit.Button("Edit", 90);
         private readonly RoundedButton btnPlan = PageKit.Button("Change Plan", 130);

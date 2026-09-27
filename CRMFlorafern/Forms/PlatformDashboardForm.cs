@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -60,6 +60,7 @@ namespace CRMFlorafern
             var tierCard = PageKit.Card("ACTIVE SHOPS BY PLAN", chartTiers);
             tierCard.Margin = new Padding(0, 0, 5, 10);
             var expiringCard = PageKit.Card("SUBSCRIPTIONS ENDING WITHIN 30 DAYS", gridExpiring, btnSubs);
+            PageKit.EmptyMessage(gridExpiring, "No subscriptions end in the next 30 days.");
             expiringCard.Margin = new Padding(5, 0, 0, 10);
 
             body.Controls.Add(tierCard, 0, 0);
@@ -108,9 +109,6 @@ namespace CRMFlorafern
                         s.EndDate?.ToLocalTime().ToString("MMM d, yyyy") ?? FloraTheme.Dash,
                         FloraTheme.Money(s.MonthlyFee));
                 }
-
-                if (d.ExpiringSoon.Count == 0)
-                    gridExpiring.Rows.Add("No subscriptions end in the next 30 days.", "", "", "");
 
                 gridExpiring.ClearSelection();
             }

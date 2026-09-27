@@ -243,7 +243,7 @@ namespace CRMFlorafern
             if (_tiles[_tiles.Length - 1] == null)
                 return;
 
-            int w = Math.Max(760, pnlScroll.ClientSize.Width - 4);
+            int w = Math.Max(760, PageKit.UsableWidth(pnlScroll) - 4);
 
             lblTitle.Location = new Point(0, 0);
             lblSubtitle.Location = new Point(2, 42);

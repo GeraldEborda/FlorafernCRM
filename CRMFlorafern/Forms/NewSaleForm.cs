@@ -1238,15 +1238,21 @@ namespace CRMFlorafern
                 y += 10;
             }
 
+            // The caption keeps just the room it needs; the value gets the rest on one line and ends in "..."
+            // if still too long (a cart of several items used to wrap onto the divider below).
+            Font captionFont = bold ? FloraTheme.Bold(10F) : FloraTheme.Regular(9.5F);
+            int captionWidth = TextRenderer.MeasureText(caption, captionFont).Width + 12;
+            int valueWidth = parent.Width - captionWidth;
+
             parent.Controls.Add(new Label
             {
                 Text = caption,
-                Font = bold ? FloraTheme.Bold(10F) : FloraTheme.Regular(9.5F),
+                Font = captionFont,
                 ForeColor = bold ? FloraTheme.TextDark : FloraTheme.TextMuted,
                 AutoSize = false,
                 AutoEllipsis = true,
                 UseMnemonic = false,
-                Size = new Size(parent.Width - 150, 24),
+                Size = new Size(captionWidth, 24),
                 Location = new Point(0, y)
             });
 
@@ -1257,9 +1263,10 @@ namespace CRMFlorafern
                 ForeColor = valueColor ?? FloraTheme.TextDark,
                 AutoSize = false,
                 UseMnemonic = false,
+                AutoEllipsis = true,
                 TextAlign = ContentAlignment.TopRight,
-                Size = new Size(146, 24),
-                Location = new Point(parent.Width - 146, y)
+                Size = new Size(valueWidth, 24),
+                Location = new Point(captionWidth, y)
             });
 
             y += 30;

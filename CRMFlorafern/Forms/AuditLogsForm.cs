@@ -50,8 +50,8 @@ namespace CRMFlorafern
             _session = session;
 
             grid = _session.IsSuperAdmin
-                ? PageKit.Grid(("WHEN", 14), ("SHOP", 14), ("USER", 18), ("ACTION", 14), ("DETAILS", 40))
-                : PageKit.Grid(("WHEN", 15), ("USER", 20), ("ACTION", 15), ("DETAILS", 50));
+                ? PageKit.Grid(("WHEN", 18), ("SHOP", 14), ("USER", 16), ("ACTION", 14), ("DETAILS", 38))
+                : PageKit.Grid(("WHEN", 19), ("USER", 18), ("ACTION", 15), ("DETAILS", 48));
 
             BuildUi();
 

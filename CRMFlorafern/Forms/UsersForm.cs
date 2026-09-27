@@ -34,8 +34,8 @@ namespace CRMFlorafern
             _session = session;
 
             grid = _session.Has(Feature.Branching)
-                ? PageKit.Grid(("NAME", 22), ("USERNAME", 15), ("ROLE", 10), ("BRANCH", 15), ("CONTACT", 14), ("LAST SIGN-IN", 14), ("STATUS", 10))
-                : PageKit.Grid(("NAME", 25), ("USERNAME", 18), ("ROLE", 12), ("CONTACT", 17), ("LAST SIGN-IN", 16), ("STATUS", 12));
+                ? PageKit.Grid(("NAME", 20), ("USERNAME", 14), ("ROLE", 10), ("BRANCH", 14), ("CONTACT", 14), ("LAST SIGN-IN", 18), ("STATUS", 10))
+                : PageKit.Grid(("NAME", 23), ("USERNAME", 17), ("ROLE", 12), ("CONTACT", 16), ("LAST SIGN-IN", 20), ("STATUS", 12));
 
             BuildUi();
 
