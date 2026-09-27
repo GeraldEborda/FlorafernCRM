@@ -125,7 +125,7 @@ namespace CRMFlorafern
             FloraTheme.StyleSecondary(btnToggle);
             btnToggle.Click += async (_, _) => await ToggleBranchAsync();
 
-            var branchCard = BuildCard("BRANCHES", gridBranches, CanManage ? new Control[] { btnEdit, btnToggle } : Array.Empty<Control>());
+            var branchCard = PageKit.Card("BRANCHES", gridBranches, CanManage ? new Control[] { btnEdit, btnToggle } : Array.Empty<Control>());
 
             // ---- staff card (Owner only) ----
 
@@ -136,7 +136,7 @@ namespace CRMFlorafern
             FloraTheme.StyleSecondary(btnAssign);
             btnAssign.Click += async (_, _) => await AssignStaffAsync();
 
-            var staffCard = BuildCard("STAFF", gridStaff, new Control[] { btnAssign });
+            var staffCard = PageKit.Card("STAFF", gridStaff, btnAssign);
 
             var body = new TableLayoutPanel
             {
@@ -160,49 +160,6 @@ namespace CRMFlorafern
 
             ResumeLayout(false);
             PerformLayout();
-        }
-
-        /// <summary>A white card with a small caption, the grid, and a row of buttons underneath.</summary>
-        private static CardPanel BuildCard(string caption, DataGridView grid, Control[] buttons)
-        {
-            var card = new CardPanel
-            {
-                Dock = DockStyle.Fill,
-                Margin = new Padding(0, 0, 0, 10),
-                Padding = new Padding(1, 1, 1, 8)
-            };
-
-            var top = new Label
-            {
-                Text = caption,
-                Font = FloraTheme.Bold(8F),
-                ForeColor = FloraTheme.TextMuted,
-                Dock = DockStyle.Top,
-                Height = 32,
-                Padding = new Padding(14, 12, 0, 0),
-                UseMnemonic = false
-            };
-
-            var bar = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Bottom,
-                Height = buttons.Length > 0 ? 48 : 0,
-                Padding = new Padding(12, 8, 0, 0),
-                BackColor = Color.White
-            };
-            foreach (var b in buttons)
-            {
-                b.Margin = new Padding(0, 0, 8, 0);
-                bar.Controls.Add(b);
-            }
-
-            grid.Dock = DockStyle.Fill;
-
-            // Docking: first added = docked last (Fill).
-            card.Controls.Add(grid);
-            card.Controls.Add(bar);
-            card.Controls.Add(top);
-            return card;
         }
 
         private void BuildBranchGrid()

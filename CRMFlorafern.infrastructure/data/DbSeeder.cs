@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Tenancy;
 using CRMFlorafern.infrastructure.Security;
 using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -37,7 +38,7 @@ public static class DbSeeder
 
     private static readonly ShopSeed[] Shops =
     {
-        new("florafern", "Florafern Flowers", SubscriptionTier.Enterprise, 3999m,
+        new("florafern", "Florafern Flowers", SubscriptionTier.Enterprise, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Enterprise),
             "hello@florafern.ph", "09171234567", "Matina, Davao City",
             new[] { MainBranchName, "Lanang Branch", "Toril Branch" },
             new[]
@@ -49,7 +50,7 @@ public static class DbSeeder
                 new UserSeed("Mia", "Villanueva", "toril.florist", UserRole.Florist, "Florist@123", "Toril Branch")
             }),
 
-        new("bloom-corner", "Bloom Corner", SubscriptionTier.Small, 1499m,
+        new("bloom-corner", "Bloom Corner", SubscriptionTier.Small, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Small),
             "bloomcorner@email.com", "09181234567", "Bajada, Davao City",
             new[] { MainBranchName },
             new[]
@@ -59,7 +60,7 @@ public static class DbSeeder
                 new UserSeed("Rica", "Flores", "small.florist", UserRole.Florist, "Florist@123")
             }),
 
-        new("petal-stem", "Petal & Stem", SubscriptionTier.Micro, 499m,
+        new("petal-stem", "Petal & Stem", SubscriptionTier.Micro, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Micro),
             "petalandstem@email.com", "09191234567", "Toril, Davao City",
             new[] { MainBranchName },
             new[]
@@ -174,7 +175,7 @@ public static class DbSeeder
                 Tier = previousTier,
                 StartDate = today.AddMonths(-14),
                 EndDate = currentStart,
-                MonthlyFee = previousTier == SubscriptionTier.Micro ? 499m : 1499m,
+                MonthlyFee = TierFeatures.DefaultMonthlyFee(previousTier),
                 Status = "Expired",
                 Notes = $"Upgraded to {shop.Tier}."
             });

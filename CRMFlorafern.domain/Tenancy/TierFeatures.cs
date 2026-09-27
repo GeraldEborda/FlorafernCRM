@@ -37,6 +37,14 @@ public static class TierFeatures
 
     public static bool Has(SubscriptionTier tier, Feature feature) => For(tier).Contains(feature);
 
+    /// <summary>List price per month in pesos; the Super Admin can set a different fee per shop.</summary>
+    public static decimal DefaultMonthlyFee(SubscriptionTier tier) => tier switch
+    {
+        SubscriptionTier.Enterprise => 3999m,
+        SubscriptionTier.Small => 1499m,
+        _ => 499m
+    };
+
     /// <summary>The cheapest tier that includes the feature, for "Available on the Small plan" messages.</summary>
     public static SubscriptionTier MinimumTierFor(Feature feature) =>
         new[] { SubscriptionTier.Micro, SubscriptionTier.Small, SubscriptionTier.Enterprise }

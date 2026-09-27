@@ -1,0 +1,433 @@
+using System.Text.RegularExpressions;
+using CRMFlorafern.api.Security;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
+using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Security;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CRMFlorafern.api.Controllers;
+
+/// <summary>
+/// Super Admin module: shops (tenants), their subscriptions, and analytics across all shops.
+/// The Super Admin belongs to no shop, so every query here uses IgnoreQueryFilters() and names the
+/// shop explicitly. Only totals per shop leave this controller - never individual customers' details.
+/// </summary>
+[ApiController]
+[Route("api/admin")]
+[SessionAuth(UserRole.SuperAdmin)]
+public partial class AdminController : ControllerBase
+{
+    private readonly CrmDbContext _db;
+
+    public AdminController(CrmDbContext db)
+    {
+        _db = db;
+    }
+
+    // =============================================================
+    // SHOPS
+    // =============================================================
+
+    [HttpGet("tenants")]
+    public async Task<ActionResult<List<TenantListItemDto>>> GetTenants()
+    {
+        var tenants = await _db.Tenants.AsNoTracking().OrderBy(t => t.Name).ToListAsync();
+
+        var branches = await CountPerTenantAsync(_db.Branches.IgnoreQueryFilters().Select(b => b.TenantId));
+        var customers = await CountPerTenantAsync(_db.Customers.IgnoreQueryFilters().Select(c => c.TenantId));
+        var users = await CountPerTenantAsync(_db.Users.Where(u => u.TenantId != null).Select(u => u.TenantId!.Value));
+
+        var sales = await _db.SalesTransactions.IgnoreQueryFilters()
+            .GroupBy(s => s.TenantId)
+            .Select(g => new { TenantId = g.Key, Total = g.Sum(s => s.TotalAmount) })
+            .ToDictionaryAsync(x => x.TenantId, x => x.Total);
+
+        var endDates = await CurrentSubscriptions()
+            .Select(s => new { s.TenantId, s.EndDate })
+            .ToListAsync();
+
+        return Ok(tenants.Select(t => new TenantListItemDto
+        {
+            TenantId = t.TenantId,
+            Name = t.Name,
+            Slug = t.Slug,
+            Tier = t.Tier,
+            IsActive = t.IsActive,
+            ContactEmail = t.ContactEmail,
+            ContactNumber = t.ContactNumber,
+            Address = t.Address,
+            BranchCount = branches.GetValueOrDefault(t.TenantId),
+            UserCount = users.GetValueOrDefault(t.TenantId),
+            CustomerCount = customers.GetValueOrDefault(t.TenantId),
+            TotalSales = sales.GetValueOrDefault(t.TenantId),
+            SubscriptionEndDate = endDates.FirstOrDefault(e => e.TenantId == t.TenantId)?.EndDate,
+            CreatedAt = t.CreatedAt
+        }).ToList());
+    }
+
+    /// <summary>Creates a shop with its main branch, first subscription and Owner account, in one go.</summary>
+    [HttpPost("tenants")]
+    public async Task<ActionResult<TenantListItemDto>> CreateTenant([FromBody] CreateTenantRequest request)
+    {
+        if (ValidateNew(request) is string error)
+            return BadRequest(new { message = error });
+
+        string slug = request.Slug.Trim().ToLowerInvariant();
+        string username = request.OwnerUsername.Trim();
+
+        if (await _db.Tenants.AnyAsync(t => t.Slug == slug))
+            return Conflict(new { message = $"The shop code \"{slug}\" is already used." });
+
+        if (await _db.Users.AnyAsync(u => u.Username == username))
+            return Conflict(new { message = $"The username \"{username}\" is already taken." });
+
+        var tenant = new Tenant
+        {
+            Name = request.Name.Trim(),
+            Slug = slug,
+            Tier = request.Tier,
+            IsActive = true,
+            ContactEmail = request.ContactEmail.Trim(),
+            ContactNumber = request.ContactNumber.Trim(),
+            Address = request.Address.Trim()
+        };
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        _db.Tenants.Add(tenant);
+        await _db.SaveChangesAsync();
+
+        // TenantId is set explicitly: the Super Admin has no shop of their own to stamp.
+        _db.Branches.Add(new Branch
+        {
+            TenantId = tenant.TenantId,
+            Name = DbSeeder.MainBranchName,
+            Address = tenant.Address,
+            ContactNumber = tenant.ContactNumber,
+            IsMain = true,
+            IsActive = true
+        });
+
+        _db.Subscriptions.Add(new Subscription
+        {
+            TenantId = tenant.TenantId,
+            Tier = request.Tier,
+            StartDate = DateTime.UtcNow,
+            EndDate = request.SubscriptionEndDate,
+            MonthlyFee = request.MonthlyFee,
+            Status = "Active",
+            Notes = "First subscription.",
+            CreatedByUserId = CurrentUserId()
+        });
+
+        var (hash, salt) = PasswordHasher.Hash(request.OwnerPassword);
+
+        _db.Users.Add(new User
+        {
+            FirstName = request.OwnerFirstName.Trim(),
+            LastName = request.OwnerLastName.Trim(),
+            Username = username,
+            Email = tenant.ContactEmail,
+            ContactNumber = tenant.ContactNumber,
+            Role = UserRole.Owner,
+            TenantId = tenant.TenantId,
+            PasswordHash = hash,
+            PasswordSalt = salt,
+            IsActive = true
+        });
+
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return CreatedAtAction(nameof(GetTenants), null, new TenantListItemDto
+        {
+            TenantId = tenant.TenantId,
+            Name = tenant.Name,
+            Slug = tenant.Slug,
+            Tier = tenant.Tier,
+            IsActive = true,
+            ContactEmail = tenant.ContactEmail,
+            ContactNumber = tenant.ContactNumber,
+            Address = tenant.Address,
+            BranchCount = 1,
+            UserCount = 1,
+            SubscriptionEndDate = request.SubscriptionEndDate,
+            CreatedAt = tenant.CreatedAt
+        });
+    }
+
+    [HttpPut("tenants/{id:int}")]
+    public async Task<IActionResult> UpdateTenant(int id, [FromBody] UpdateTenantRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request?.Name))
+            return BadRequest(new { message = "Shop name is required." });
+
+        var tenant = await _db.Tenants.FirstOrDefaultAsync(t => t.TenantId == id);
+        if (tenant == null)
+            return NotFound(new { message = "Shop not found." });
+
+        tenant.Name = request.Name.Trim();
+        tenant.ContactEmail = (request.ContactEmail ?? string.Empty).Trim();
+        tenant.ContactNumber = (request.ContactNumber ?? string.Empty).Trim();
+        tenant.Address = (request.Address ?? string.Empty).Trim();
+
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Deactivated shops cannot sign in; their data is kept.</summary>
+    [HttpPut("tenants/{id:int}/status")]
+    public async Task<IActionResult> SetTenantStatus(int id, [FromBody] SetTenantStatusRequest request)
+    {
+        var tenant = await _db.Tenants.FirstOrDefaultAsync(t => t.TenantId == id);
+        if (tenant == null)
+            return NotFound(new { message = "Shop not found." });
+
+        tenant.IsActive = request.IsActive;
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // =============================================================
+    // SUBSCRIPTIONS
+    // =============================================================
+
+    [HttpGet("subscriptions")]
+    public async Task<ActionResult<List<SubscriptionDto>>> GetSubscriptions([FromQuery] int? tenantId)
+    {
+        var query = _db.Subscriptions.IgnoreQueryFilters().AsNoTracking();
+
+        if (tenantId is int id)
+            query = query.Where(s => s.TenantId == id);
+
+        return Ok(await query
+            .OrderByDescending(s => s.StartDate)
+            .ThenByDescending(s => s.SubscriptionId)
+            .Select(ToSubscriptionDto)
+            .ToListAsync());
+    }
+
+    /// <summary>Upgrade, downgrade or renew: ends the current subscription and starts a new one on the chosen plan.</summary>
+    [HttpPost("tenants/{id:int}/plan")]
+    public async Task<ActionResult<SubscriptionDto>> ChangePlan(int id, [FromBody] ChangePlanRequest request)
+    {
+        if (!Enum.IsDefined(request.Tier))
+            return BadRequest(new { message = "Choose a plan: Micro, Small or Enterprise." });
+
+        if (request.MonthlyFee < 0)
+            return BadRequest(new { message = "The monthly fee cannot be negative." });
+
+        DateTime now = DateTime.UtcNow;
+
+        if (request.EndDate is DateTime end && end <= now)
+            return BadRequest(new { message = "The end date must be in the future." });
+
+        var tenant = await _db.Tenants.FirstOrDefaultAsync(t => t.TenantId == id);
+        if (tenant == null)
+            return NotFound(new { message = "Shop not found." });
+
+        var active = await _db.Subscriptions.IgnoreQueryFilters()
+            .Where(s => s.TenantId == id && s.Status == "Active")
+            .ToListAsync();
+
+        string change = request.Tier == tenant.Tier ? "Renewed" : $"Changed to {request.Tier}";
+
+        foreach (var s in active)
+        {
+            s.Status = "Expired";
+            if (s.EndDate == null || s.EndDate > now)
+                s.EndDate = now;
+            s.Notes = string.IsNullOrWhiteSpace(s.Notes) ? $"{change}." : $"{s.Notes} {change}.";
+        }
+
+        var subscription = new Subscription
+        {
+            TenantId = id,
+            Tier = request.Tier,
+            StartDate = now,
+            EndDate = request.EndDate,
+            MonthlyFee = request.MonthlyFee,
+            Status = "Active",
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim(),
+            CreatedByUserId = CurrentUserId()
+        };
+
+        _db.Subscriptions.Add(subscription);
+        tenant.Tier = request.Tier;   // takes effect on the shop's next request
+
+        await _db.SaveChangesAsync();
+
+        subscription.Tenant = tenant;
+        return Ok(MapSubscription(subscription));
+    }
+
+    /// <summary>Ends a subscription now. A shop with no active subscription cannot sign in.</summary>
+    [HttpPut("subscriptions/{id:int}/cancel")]
+    public async Task<ActionResult<SubscriptionDto>> CancelSubscription(int id)
+    {
+        var subscription = await _db.Subscriptions.IgnoreQueryFilters()
+            .Include(s => s.Tenant)
+            .FirstOrDefaultAsync(s => s.SubscriptionId == id);
+
+        if (subscription == null)
+            return NotFound(new { message = "Subscription not found." });
+
+        if (subscription.Status != "Active")
+            return BadRequest(new { message = "Only an active subscription can be cancelled." });
+
+        subscription.Status = "Cancelled";
+        subscription.EndDate = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(MapSubscription(subscription));
+    }
+
+    // =============================================================
+    // PLATFORM BI (also feeds the Platform Dashboard)
+    // =============================================================
+
+    [HttpGet("bi")]
+    public async Task<ActionResult<PlatformBiDto>> GetPlatformBi()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime firstMonth = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-11);
+
+        var tenants = await _db.Tenants.AsNoTracking().ToListAsync();
+
+        var current = await CurrentSubscriptions().Include(s => s.Tenant).AsNoTracking().ToListAsync();
+
+        var salesPerTenant = await _db.SalesTransactions.IgnoreQueryFilters()
+            .Where(s => s.TransactionDate >= firstMonth)
+            .GroupBy(s => s.TenantId)
+            .Select(g => new { TenantId = g.Key, Total = g.Sum(s => s.TotalAmount), Count = g.Count() })
+            .ToListAsync();
+
+        var salesPerMonth = await _db.SalesTransactions.IgnoreQueryFilters()
+            .Where(s => s.TransactionDate >= firstMonth)
+            .GroupBy(s => new { s.TransactionDate.Year, s.TransactionDate.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(s => s.TotalAmount) })
+            .ToListAsync();
+
+        var dto = new PlatformBiDto
+        {
+            TotalTenants = tenants.Count,
+            ActiveTenants = tenants.Count(t => t.IsActive),
+            MonthlyRecurringRevenue = current.Where(s => s.Tenant!.IsActive).Sum(s => s.MonthlyFee),
+            TotalSalesAllTenants = salesPerTenant.Sum(s => s.Total),
+
+            TenantsPerTier = Enum.GetValues<SubscriptionTier>()
+                .Select(tier => new TierCountDto { Tier = tier, Count = tenants.Count(t => t.IsActive && t.Tier == tier) })
+                .ToList(),
+
+            TopTenants = salesPerTenant
+                .Join(tenants, s => s.TenantId, t => t.TenantId, (s, t) => new TenantSalesDto
+                {
+                    TenantId = t.TenantId,
+                    TenantName = t.Name,
+                    Tier = t.Tier,
+                    TotalSales = s.Total,
+                    TransactionCount = s.Count
+                })
+                .OrderByDescending(t => t.TotalSales)
+                .Take(10)
+                .ToList(),
+
+            ExpiringSoon = current
+                .Where(s => s.EndDate != null && s.EndDate <= now.AddDays(30))
+                .OrderBy(s => s.EndDate)
+                .Select(MapSubscription)
+                .ToList()
+        };
+
+        for (int i = 0; i < 12; i++)
+        {
+            DateTime month = firstMonth.AddMonths(i);
+
+            dto.Monthly.Add(new MonthlyPlatformPointDto
+            {
+                Month = month,
+                Sales = salesPerMonth.FirstOrDefault(m => m.Year == month.Year && m.Month == month.Month)?.Total ?? 0m,
+                NewTenants = tenants.Count(t => t.CreatedAt.Year == month.Year && t.CreatedAt.Month == month.Month)
+            });
+        }
+
+        return Ok(dto);
+    }
+
+    // =============================================================
+    // helpers
+    // =============================================================
+
+    /// <summary>Each shop's Active subscription that has not passed its end date.</summary>
+    private IQueryable<Subscription> CurrentSubscriptions()
+    {
+        DateTime now = DateTime.UtcNow;
+        return _db.Subscriptions.IgnoreQueryFilters()
+            .Where(s => s.Status == "Active" && (s.EndDate == null || s.EndDate >= now));
+    }
+
+    private static async Task<Dictionary<int, int>> CountPerTenantAsync(IQueryable<int> tenantIds) =>
+        await tenantIds
+            .GroupBy(id => id)
+            .Select(g => new { TenantId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TenantId, x => x.Count);
+
+    private static readonly System.Linq.Expressions.Expression<Func<Subscription, SubscriptionDto>> ToSubscriptionDto =
+        s => new SubscriptionDto
+        {
+            SubscriptionId = s.SubscriptionId,
+            TenantId = s.TenantId,
+            TenantName = s.Tenant != null ? s.Tenant.Name : string.Empty,
+            Tier = s.Tier,
+            StartDate = s.StartDate,
+            EndDate = s.EndDate,
+            MonthlyFee = s.MonthlyFee,
+            Status = s.Status,
+            Notes = s.Notes
+        };
+
+    /// <summary>The same mapping for objects already in memory.</summary>
+    private static readonly Func<Subscription, SubscriptionDto> MapSubscription = ToSubscriptionDto.Compile();
+
+    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
+    private static partial Regex SlugPattern();
+
+    private static string? ValidateNew(CreateTenantRequest? r)
+    {
+        if (r == null || string.IsNullOrWhiteSpace(r.Name))
+            return "Shop name is required.";
+
+        if (!SlugPattern().IsMatch((r.Slug ?? string.Empty).Trim().ToLowerInvariant()))
+            return "Shop code may only use letters, numbers and single dashes, e.g. \"bloom-davao\".";
+
+        if (!Enum.IsDefined(r.Tier))
+            return "Choose a plan: Micro, Small or Enterprise.";
+
+        if (r.MonthlyFee < 0)
+            return "The monthly fee cannot be negative.";
+
+        if (r.SubscriptionEndDate is DateTime end && end <= DateTime.UtcNow)
+            return "The subscription end date must be in the future.";
+
+        if (string.IsNullOrWhiteSpace(r.OwnerFirstName))
+            return "The owner's first name is required.";
+
+        if (string.IsNullOrWhiteSpace(r.OwnerUsername))
+            return "The owner's username is required.";
+
+        if ((r.OwnerPassword ?? string.Empty).Length < 8)
+            return "The owner's password must be at least 8 characters.";
+
+        r.ContactEmail ??= string.Empty;
+        r.ContactNumber ??= string.Empty;
+        r.Address ??= string.Empty;
+        r.OwnerLastName ??= string.Empty;
+        return null;
+    }
+
+    private int? CurrentUserId() =>
+        HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id ? id : null;
+}

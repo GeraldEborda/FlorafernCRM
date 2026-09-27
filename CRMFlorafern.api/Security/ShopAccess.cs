@@ -1,4 +1,5 @@
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Tenancy;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -19,13 +20,24 @@ public sealed record ShopAccess(
     bool TenantIsActive,
     bool HasActiveSubscription,
     int? AssignedBranchId,
+    string? BranchName,
     int? MainBranchId,
-    string? BranchName)
+    string? MainBranchName)
 {
     public bool IsSuperAdmin => Role == UserRole.SuperAdmin;
 
+    /// <summary>
+    /// Tied to one branch: only while the plan includes branches. After a downgrade from Enterprise,
+    /// staff who were assigned to a branch work shop-wide again (the shop only uses its main branch).
+    /// </summary>
+    public bool IsBranchRestricted =>
+        AssignedBranchId != null && Tier is SubscriptionTier t && TierFeatures.Has(t, Feature.Branching);
+
     /// <summary>The branch new sales and payments go to: the user's own branch, otherwise the shop's main branch.</summary>
-    public int? WorkingBranchId => AssignedBranchId ?? MainBranchId;
+    public int? WorkingBranchId => IsBranchRestricted ? AssignedBranchId : MainBranchId;
+
+    /// <summary>Name of WorkingBranchId.</summary>
+    public string? WorkingBranchName => IsBranchRestricted ? BranchName : MainBranchName;
 
     /// <summary>Null when the user may use the app; otherwise the reason they may not.</summary>
     public string? DenialReason =>
@@ -33,7 +45,7 @@ public sealed record ShopAccess(
         : IsSuperAdmin ? null
         : TenantId is null ? "Your account is not assigned to a shop. Please contact Florafern."
         : !TenantIsActive ? "Your shop's account has been deactivated. Please contact Florafern."
-        : !HasActiveSubscription ? "Your shop's subscription has expired. Please contact Florafern to renew."
+        : !HasActiveSubscription ? "Your shop has no active subscription (it has expired or was cancelled). Please contact Florafern to renew."
         : null;
 
     /// <summary>Points ITenantContext (and so every CrmDbContext query) at this user's shop and branch.</summary>
@@ -46,8 +58,7 @@ public sealed record ShopAccess(
             return;
         }
 
-        tenantContext.SetTenant(TenantId.Value, Tier.Value, WorkingBranchId,
-            isBranchRestricted: AssignedBranchId != null);
+        tenantContext.SetTenant(TenantId.Value, Tier.Value, WorkingBranchId, IsBranchRestricted);
     }
 
     public static Task<ShopAccess?> LoadAsync(CrmDbContext db, int userId)
@@ -70,14 +81,13 @@ public sealed record ShopAccess(
                 u.Tenant != null && u.Tenant.Subscriptions.Any(s =>
                     s.Status == "Active" && (s.EndDate == null || s.EndDate >= now)),
                 u.BranchId,
+                u.Branch != null ? u.Branch.Name : null,
                 u.Tenant != null
                     ? u.Tenant.Branches.Where(b => b.IsMain).Select(b => (int?)b.BranchId).FirstOrDefault()
                     : null,
-                u.Branch != null
-                    ? u.Branch.Name
-                    : u.Tenant != null
-                        ? u.Tenant.Branches.Where(b => b.IsMain).Select(b => b.Name).FirstOrDefault()
-                        : null))
+                u.Tenant != null
+                    ? u.Tenant.Branches.Where(b => b.IsMain).Select(b => b.Name).FirstOrDefault()
+                    : null))
             .FirstOrDefaultAsync();
     }
 }

@@ -50,8 +50,9 @@ namespace CRMFlorafern.Forms
         private static readonly (string? Section, string Label, IconKind Icon)[] SuperAdminItems =
         {
             (null, "Platform Dashboard", IconKind.Home),
+            (null, "Shops", IconKind.Store),
             (null, "Subscriptions", IconKind.Card),
-            (null, "Shop Accounts", IconKind.Store),
+            (null, "Platform BI", IconKind.Trend),
             (null, "Terms & Conditions", IconKind.File),
             (null, "Settings", IconKind.Gear)
         };
@@ -542,8 +543,27 @@ namespace CRMFlorafern.Forms
                         module = CreateLockedForm(label);
                         break;
 
-                    case "Dashboard":
                     case "Platform Dashboard":
+                        {
+                            var platform = new PlatformDashboardForm(_api);
+                            platform.NavigateToModule += label => SelectMenuItem(label);
+                            module = platform;
+                            break;
+                        }
+
+                    case "Shops":
+                        module = new ShopsForm(_api);
+                        break;
+
+                    case "Subscriptions":
+                        module = new SubscriptionsForm(_api);
+                        break;
+
+                    case "Platform BI":
+                        module = new PlatformBiForm(_api);
+                        break;
+
+                    case "Dashboard":
                         {
                             var dashboard = new DashboardForm(_api, _session);
                             dashboard.NavigateToModule += label => SelectMenuItem(label);
@@ -621,8 +641,7 @@ namespace CRMFlorafern.Forms
                         break;
 
                     case "Subscription":
-                    case "Subscriptions":
-                        module = CreatePlaceholderForm("Subscription");
+                        module = new MySubscriptionForm(_api);
                         break;
 
                     default:

@@ -85,8 +85,8 @@ public class AuthController : ControllerBase
         TenantName = access.TenantName,
         Tier = access.Tier?.ToString(),
         BranchId = access.IsSuperAdmin ? null : access.WorkingBranchId,
-        BranchName = access.IsSuperAdmin ? null : access.BranchName,
-        IsBranchRestricted = access.AssignedBranchId != null,
+        BranchName = access.IsSuperAdmin ? null : access.WorkingBranchName,
+        IsBranchRestricted = access.IsBranchRestricted,
         Features = access.Tier is SubscriptionTier tier
             ? TierFeatures.For(tier).Select(f => f.ToString()).ToList()
             : new List<string>()

@@ -72,6 +72,16 @@ public class SubscriptionDto
     public string? Notes { get; set; }
 }
 
+/// <summary>A shop owner's own plan (the Owner's read-only "Subscription" screen).</summary>
+public class ShopSubscriptionDto
+{
+    public string TenantName { get; set; } = string.Empty;
+    public SubscriptionTier Tier { get; set; }
+    public List<string> Features { get; set; } = new();
+    public SubscriptionDto? Current { get; set; }
+    public List<SubscriptionDto> History { get; set; } = new();
+}
+
 /// <summary>Upgrade, downgrade or renew: ends the current subscription and starts a new one.</summary>
 public class ChangePlanRequest
 {
