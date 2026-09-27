@@ -472,7 +472,27 @@ namespace CRMFlorafern
                             fore = Color.FromArgb(90, 90, 105);
                         }
 
-                        var box = new Rectangle(r.X + (r.Width - 58) / 2, r.Y + (r.Height - 44) / 2, 58, 44);
+                        // The box is sized from the measured text (plus padding), so it still fits when
+                        // Windows display scaling (125%, 150%) makes the text bigger. It used to be a fixed
+                        // 58 x 44 px, which the number overflowed at 125%.
+                        const TextFormatFlags centered =
+                            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
+                        const TextFormatFlags measure = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+                        const int padX = 10, padY = 5, gap = 1;
+
+                        Font numberFont = FloraTheme.CachedHeading(13F);
+                        string number = o.DaysAway == 0 ? "Today" : o.DaysAway.ToString();
+                        string unit = o.DaysAway == 1 ? "day" : "days";
+
+                        Size numberSize = TextRenderer.MeasureText(g, number, o.DaysAway == 0 ? _fName : numberFont, Size.Empty, measure);
+                        Size unitSize = o.DaysAway == 0 ? Size.Empty : TextRenderer.MeasureText(g, unit, _fSmall, Size.Empty, measure);
+
+                        int boxW = Math.Max(58, Math.Max(numberSize.Width, unitSize.Width) + padX * 2);
+                        int boxH = Math.Max(44, numberSize.Height + (o.DaysAway == 0 ? 0 : gap + unitSize.Height) + padY * 2);
+                        boxW = Math.Min(boxW, r.Width - 8);
+                        boxH = Math.Min(boxH, r.Height - 6);
+
+                        var box = new Rectangle(r.X + (r.Width - boxW) / 2, r.Y + (r.Height - boxH) / 2, boxW, boxH);
                         g.SmoothingMode = SmoothingMode.AntiAlias;
 
                         using (var path = FloraTheme.RoundedRect(box, 10))
@@ -481,21 +501,19 @@ namespace CRMFlorafern
 
                         if (o.DaysAway == 0)
                         {
-                            TextRenderer.DrawText(
-                                g, "Today", _fName, box, fore,
-                                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                            TextRenderer.DrawText(g, number, _fName, box, fore, centered);
                         }
                         else
                         {
-                            TextRenderer.DrawText(
-                                g, o.DaysAway.ToString(), FloraTheme.CachedHeading(13F),
-                                new Rectangle(box.X, box.Y + 3, box.Width, 24), fore,
-                                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                            // Centre the number + unit block vertically inside the box.
+                            int blockH = numberSize.Height + gap + unitSize.Height;
+                            int top = box.Y + (box.Height - blockH) / 2;
 
-                            TextRenderer.DrawText(
-                                g, o.DaysAway == 1 ? "day" : "days", _fSmall,
-                                new Rectangle(box.X, box.Y + 26, box.Width, 14), fore,
-                                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                            TextRenderer.DrawText(g, number, numberFont,
+                                new Rectangle(box.X, top, box.Width, numberSize.Height), fore, centered);
+
+                            TextRenderer.DrawText(g, unit, _fSmall,
+                                new Rectangle(box.X, top + numberSize.Height + gap, box.Width, unitSize.Height), fore, centered);
                         }
                         break;
                     }
