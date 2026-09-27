@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CRMFlorafern
@@ -21,9 +22,11 @@ namespace CRMFlorafern
                 if (login.ShowDialog() != DialogResult.OK || login.Session is null)
                     return;
 
-                // NEW: block on Terms & Conditions if this account has not agreed yet.
-                using (var terms = new TermsForm(api, blockingMode: true))
+                // Block on Terms & Conditions only if this account has not agreed to the current version yet.
+                if (!HasAgreedToTerms(api))
                 {
+                    using var terms = new TermsForm(api, blockingMode: true);
+
                     if (terms.ShowDialog() != DialogResult.OK)
                     {
                         // Either they clicked Sign Out, or they closed the window - either way,
@@ -39,6 +42,21 @@ namespace CRMFlorafern
                 if (!main.SignedOut)
                     return;
             }
+        }
+
+        /// <summary>
+        /// True when the signed-in account already agreed to the current Terms version.
+        /// If the check fails, returns false so the Terms screen is shown (it reports the error itself).
+        /// </summary>
+        private static bool HasAgreedToTerms(Services.ApiClient api)
+        {
+            // Task.Run: the call runs without the WinForms SynchronizationContext,
+            // so waiting for it here on the UI thread cannot deadlock.
+            var result = Task.Run(() => new Services.AccountService(api).GetTermsAsync())
+                .GetAwaiter()
+                .GetResult();
+
+            return result.Success && result.Data?.TermsAgreed == true;
         }
     }
 }
