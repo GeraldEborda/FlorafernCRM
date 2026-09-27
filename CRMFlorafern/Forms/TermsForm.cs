@@ -164,11 +164,17 @@ namespace CRMFlorafern
 
         private void LayoutContent(Panel content)
         {
+            // A Panel's Padding does not move children placed by Location, so offset them by it here
+            // (they used to sit flush against the left edge with a double gap on the right).
+            int left = content.Padding.Left, top = content.Padding.Top;
             int w = Math.Max(500, content.ClientSize.Width - content.Padding.Horizontal);
             int h = content.ClientSize.Height - content.Padding.Vertical;
 
-            pillAgreed.Location = new Point(w - pillAgreed.Width, 6);
+            lblTitle.Location = new Point(left, top);
+            lblVersion.Location = new Point(left + 2, top + 34);
+            pillAgreed.Location = new Point(left + w - pillAgreed.Width, top + 6);
 
+            cardBody.Location = new Point(left, top + 66);
             cardBody.Size = new Size(w, Math.Max(160, h - 66));
             pnlSections.Location = new Point(1, 1);
             pnlSections.Size = new Size(cardBody.Width - 2, cardBody.Height - 2);
@@ -398,12 +404,10 @@ namespace CRMFlorafern
         {
             base.OnLoad(e);
 
-            if (_blockingMode)
-            {
-                // Created once here; ShowTerms() places them inside the scrolling terms panel
-                // once the text has loaded, so the button sits right after the last section.
-                BuildFooterControls();
-            }
+            // Created once here; ShowTerms() places them inside the scrolling terms panel once the text has
+            // loaded, so the button sits right after the last section. Needed in the Terms module too, not
+            // just the sign-in prompt: without it the module's "I Agree" button had no click handler.
+            BuildFooterControls();
         }
     }
 }
