@@ -65,6 +65,7 @@ namespace CRMFlorafern.Forms
             (SecMain, "Customers", IconKind.Users),
             (SecMain, "Feedback & Inquiries", IconKind.Clipboard),
             (SecMain, "Sales Transactions", IconKind.Receipt),
+            (SecMain, "Products", IconKind.Store),
             (SecMain, "Occasions & Reminders", IconKind.Calendar),
             (SecMarketing, "Loyalty & Rewards", IconKind.Star),
             (SecMarketing, "Marketing Campaigns", IconKind.Megaphone),
@@ -86,6 +87,7 @@ namespace CRMFlorafern.Forms
             (SecMain, "Customers", IconKind.Users),
             (SecMain, "Feedback & Inquiries", IconKind.Clipboard),
             (SecMain, "Sales Transactions", IconKind.Receipt),
+            (SecMain, "Products", IconKind.Store),
             (SecMain, "Occasions & Reminders", IconKind.Calendar),
             (SecMarketing, "Loyalty & Rewards", IconKind.Star),
             (SecMarketing, "Marketing Campaigns", IconKind.Megaphone),
@@ -655,6 +657,10 @@ namespace CRMFlorafern.Forms
 
                     case "Audit Logs":
                         module = new AuditLogsForm(_api, _session);
+                        break;
+
+                    case "Products":
+                        module = new ProductsForm(_api, _session);
                         break;
 
                     default:

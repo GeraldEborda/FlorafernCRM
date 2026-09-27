@@ -1,104 +1,82 @@
+<#
+.SYNOPSIS
+    Creates or updates the local Florafern CRM database (FlorafernCRM on LocalDB).
+
+.DESCRIPTION
+    Applies all EF Core migrations of CrmDbContext. Demo data (the Super Admin and the three demo
+    shops with their customers and sales) is added by the API itself the next time it starts.
+
+    You do not strictly need this script: the API also applies migrations on start-up. Use it to
+    prepare the database without starting the API, or with -Reset to start over with fresh demo data.
+
+.PARAMETER Reset
+    Deletes the database first (all data is lost), then recreates it. Asks for confirmation.
+
+.PARAMETER Force
+    With -Reset: do not ask for confirmation.
+
+.EXAMPLE
+    .\scripts\setup-db.ps1
+    .\scripts\setup-db.ps1 -Reset
+#>
 param(
-	[string]$MasterConnectionString,
-	[string]$TenantUserId,
-	[string]$TenantPassword,
-	[switch]$Force
+    [switch]$Reset,
+    [switch]$Force
 )
 
-function Write-err {
-	Write-Host "ERROR: $args" -ForegroundColor Red
+$ErrorActionPreference = 'Stop'
+
+function Write-Err($message) { Write-Host "ERROR: $message" -ForegroundColor Red }
+function Write-Ok($message) { Write-Host $message -ForegroundColor Green }
+
+# Run from the repository root, whatever the current folder is.
+Set-Location (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..')
+
+$efArgs = @('--project', 'CRMFlorafern.infrastructure', '--startup-project', 'CRMFlorafern.api', '--context', 'CrmDbContext')
+
+# ---- tools ----
+
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    Write-Err 'The .NET SDK (dotnet) was not found. Install the .NET 10 SDK and try again.'
+    exit 1
 }
 
-function Write-ok {
-	Write-Host "$args" -ForegroundColor Green
+& dotnet ef --version *> $null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'Installing the dotnet-ef tool...'
+    & dotnet tool install --global dotnet-ef
+    if ($LASTEXITCODE -ne 0) {
+        Write-Err 'Could not install dotnet-ef. Install it manually: dotnet tool install --global dotnet-ef'
+        exit 1
+    }
 }
 
-# Ensure script runs from repository root (Pumunta sa root folder sa halip na scripts folder lang)
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location (Join-Path $scriptDir "..")
+# ---- optional reset ----
 
-Write-Host "Starting DB setup script..."
+if ($Reset) {
+    if (-not $Force) {
+        $answer = Read-Host 'This deletes the FlorafernCRM database and ALL its data. Type YES to continue'
+        if ($answer -ne 'YES') {
+            Write-Host 'Cancelled. Nothing was changed.'
+            exit 0
+        }
+    }
 
-# Check dotnet CLI
-try {
-	$dotnetVersion = & dotnet --version 2>$null
-} catch {
-	Write-err "dotnet CLI not found. Install .NET SDK before running this script."
-	exit 1
-}
-Write-Host "dotnet SDK: $dotnetVersion"
-
-# Ensure dotnet-ef global tool installed
-$efInstalled = $false
-try {
-	& dotnet ef --version > $null 2>&1
-	$efInstalled = $true
-} catch {}
-
-if (-not $efInstalled) {
-	Write-Host "dotnet-ef not found, installing as global tool..."
-	& dotnet tool install --global dotnet-ef
-	if ($LASTEXITCODE -ne 0) {
-		Write-err "Failed to install dotnet-ef. You can install it manually: dotnet tool install --global dotnet-ef"
-		exit 1
-	}
+    Write-Host 'Dropping the database...'
+    & dotnet ef database drop --force @efArgs
+    if ($LASTEXITCODE -ne 0) { Write-Err 'Could not drop the database. Is the API still running?'; exit 1 }
 }
 
-# Configure user-secrets for CRMFlorafern.api if credentials provided
-$apiProj = "CRMFlorafern.api"
-if ($TenantUserId -or $TenantPassword) {
-	Write-Host "Configuring user-secrets for $apiProj"
-	Push-Location $apiProj
-	& dotnet user-secrets init
-	if ($TenantUserId) { & dotnet user-secrets set "TenantCredentials:TenantA:UserId" "$TenantUserId" }
-	if ($TenantPassword) { & dotnet user-secrets set "TenantCredentials:TenantA:Password" "$TenantPassword" }
-	Pop-Location
+# ---- migrations ----
+
+Write-Host 'Applying migrations...'
+& dotnet ef database update @efArgs
+if ($LASTEXITCODE -ne 0) {
+    Write-Err 'Applying migrations failed. If the API is running from Visual Studio, stop it and try again.'
+    exit 1
 }
 
-# Optionally update appsettings with master connection string if provided
-if ($MasterConnectionString) {
-	$appsettingsPath = Join-Path $apiProj "appsettings.json"
-	if (Test-Path $appsettingsPath) {
-		$json = Get-Content $appsettingsPath -Raw | ConvertFrom-Json
-		if (-not $json.ConnectionStrings) { $json | Add-Member -MemberType NoteProperty -Name ConnectionStrings -Value (@{}) }
-		$json.ConnectionStrings.MasterCrm = $MasterConnectionString
-		$json | ConvertTo-Json -Depth 10 | Set-Content $appsettingsPath
-		Write-Host "Updated $appsettingsPath with MasterCrm connection string (please ensure credentials are secure)."
-	} else {
-		Write-err "$appsettingsPath not found. Skipping appsettings update."
-	}
+Write-Ok 'The database is up to date.'
+if ($Reset) {
+    Write-Host 'Start the API to add the demo data (Super Admin and three demo shops).'
 }
-
-# Helper: run dotnet ef command and stop on error
-function Run-EF {
-	param([string]$Args)
-	Write-Host "Running: dotnet ef $Args"
-	& dotnet ef $Args
-	if ($LASTEXITCODE -ne 0) {
-		Write-err "Command failed: dotnet ef $Args"
-		exit 1
-	}
-}
-
-# Create migrations for MasterCrmDbContext
-$migrationsDirMaster = "CRMFlorafern.infrastructure/Migrations/Master"
-if ((Test-Path $migrationsDirMaster) -and (-not $Force)) {
-	Write-Host "Migrations directory $migrationsDirMaster already exists. Use -Force to overwrite or remove it manually and re-run."
-	exit 1
-}
-
-Run-EF "migrations add InitialMasterCrm -p CRMFlorafern.infrastructure -s CRMFlorafern.api -c MasterCrmDbContext --output-dir Migrations/Master"
-Run-EF "database update -p CRMFlorafern.infrastructure -s CRMFlorafern.api -c MasterCrmDbContext"
-
-# Create migrations for TenantErpDbContext
-$migrationsDirTenant = "CRMFlorafern.infrastructure/Migrations/Tenant"
-if ((Test-Path $migrationsDirTenant) -and (-not $Force)) {
-	Write-Host "Migrations directory $migrationsDirTenant already exists. Use -Force to overwrite or remove it manually and re-run."
-	exit 1
-}
-
-Run-EF "migrations add InitialTenantErp -p CRMFlorafern.infrastructure -s CRMFlorafern.api -c TenantErpDbContext --output-dir Migrations/Tenant"
-Run-EF "database update -p CRMFlorafern.infrastructure -s CRMFlorafern.api -c TenantErpDbContext"
-
-Write-ok "Migrations created and databases updated successfully."
-Write-Host "Open SSMS to inspect databases or run the application to test endpoints."

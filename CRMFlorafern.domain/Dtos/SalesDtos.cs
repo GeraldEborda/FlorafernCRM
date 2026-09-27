@@ -18,6 +18,19 @@ public class ProductDto
     public bool IsActive { get; set; } = true;
 }
 
+/// <summary>Add or edit a product (Owner/Manager). The shop is always the signed-in user's.</summary>
+public class SaveProductRequest
+{
+    public string ProductCode { get; set; } = string.Empty;
+    public string ProductName { get; set; } = string.Empty;
+    public decimal UnitPrice { get; set; }
+}
+
+public class SetProductStatusRequest
+{
+    public bool IsActive { get; set; }
+}
+
 /// <summary>One row of the Sales Transactions grid.</summary>
 public class SaleListItemDto
 {

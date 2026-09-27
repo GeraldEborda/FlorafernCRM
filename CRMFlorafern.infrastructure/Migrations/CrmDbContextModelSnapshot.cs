@@ -674,9 +674,6 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
 
-                    b.Property<int?>("CustomerId1")
-                        .HasColumnType("int");
-
                     b.Property<decimal>("Discount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -713,8 +710,6 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.HasIndex("BranchId");
 
                     b.HasIndex("CustomerId");
-
-                    b.HasIndex("CustomerId1");
 
                     b.HasIndex("TenantId");
 
@@ -1093,14 +1088,10 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .IsRequired();
 
                     b.HasOne("CRMFlorafern.domain.Entities.Customer", "Customer")
-                        .WithMany()
+                        .WithMany("SalesTransactions")
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.HasOne("CRMFlorafern.domain.Entities.Customer", null)
-                        .WithMany("SalesTransactions")
-                        .HasForeignKey("CustomerId1");
 
                     b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
                         .WithMany()

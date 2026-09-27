@@ -234,10 +234,9 @@ namespace CRMFlorafern.infrastructure.data
                     .HasMaxLength(30)
                     .IsRequired();
 
-                entity.HasOne(x => x.Customer)
-                    .WithMany()
-                    .HasForeignKey(x => x.CustomerId)
-                    .OnDelete(DeleteBehavior.Restrict);
+                // The link to Customer is configured once, on Customer (HasMany SalesTransactions).
+                // Configuring it here as well with .WithMany() made EF treat it as a second relationship
+                // and add an unused shadow column, CustomerId1.
 
                 entity.HasMany(x => x.SalesDetails)
                     .WithOne(x => x.SalesTransaction)

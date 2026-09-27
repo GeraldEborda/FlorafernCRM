@@ -1,366 +1,199 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Net.Http;
-using System.Net.Http.Json;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using CRMFlorafern.domain.Entities;
+using CRMFlorafern.Components;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.Services;
+using CRMFlorafern.Session;
+using CRMFlorafern.Theme;
 
 namespace CRMFlorafern
 {
+    /// <summary>
+    /// Products: the shop's catalog used by New Sale. Owner and Manager can add products, edit names
+    /// and prices, and (de)activate them. Inactive products are hidden from New Sale but kept for history.
+    /// </summary>
     public class ProductsForm : Form
     {
-        private readonly DataGridView dgvProducts = new DataGridView();
-        private readonly TextBox txtSearch = new TextBox();
+        private static readonly string[] Filters = { "Active", "Inactive", "All" };
 
-        private readonly HttpClient _http = new HttpClient();
+        private readonly ProductService _service;
+        private readonly SessionContext _session;
+        private List<ProductDto> _all = new();
 
-        private const string ApiUrl =
-            "https://localhost:7044/api/products";
+        private readonly ChipPicker chipFilter = new(Filters, 400);
+        private readonly RoundedTextBox txtSearch = new();
+        private readonly DataGridView grid = PageKit.Grid(("CODE", 16), ("PRODUCT", 50), ("PRICE", 17), ("STATUS", 17));
 
-        private List<Product> _products = new List<Product>();
+        private readonly RoundedButton btnEdit = PageKit.Button("Edit", 90);
+        private readonly RoundedButton btnToggle = PageKit.Button("Deactivate", 120);
 
-        public ProductsForm()
+        public ProductsForm(ApiClient api, SessionContext session)
         {
-            InitializeComponent();
+            _service = new ProductService(api);
+            _session = session;
 
-            Load += ProductsForm_Load;
+            BuildUi();
+
+            Load += async (_, _) => await LoadAsync();
         }
 
-        private async void ProductsForm_Load(
-            object? sender,
-            EventArgs e)
+        private bool CanManage => _session.IsOwner || _session.IsManager;
+
+        private void BuildUi()
         {
-            await LoadProductsAsync();
+            SuspendLayout();
+            PageKit.SetupPage(this, "Products");
+
+            var btnNew = PageKit.Button("New Product", 150, primary: true, icon: IconKind.Plus);
+            btnNew.Visible = CanManage;
+            btnNew.Click += async (_, _) => await EditAsync(null);
+
+            chipFilter.SingleSelect = true;
+            chipFilter.BackColor = FloraTheme.SoftBackground;
+            chipFilter.SelectValue("Active");
+            chipFilter.Location = new Point(0, 4);
+            chipFilter.SelectionChanged += (_, _) => ApplyFilter();
+
+            txtSearch.Width = 260;
+            txtSearch.PlaceholderText = "Search code or name";
+            txtSearch.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            txtSearch.TextChanged += (_, _) => ApplyFilter();
+
+            var filterBar = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = Color.Transparent };
+            filterBar.Controls.Add(chipFilter);
+            filterBar.Controls.Add(txtSearch);
+            filterBar.Resize += (_, _) => txtSearch.Location = new Point(filterBar.Width - txtSearch.Width, 2);
+
+            btnEdit.Click += async (_, _) => { if (Selected() is ProductDto p) await EditAsync(p); };
+            btnToggle.Click += async (_, _) => await ToggleAsync();
+
+            grid.CellFormatting += Grid_CellFormatting;
+            grid.SelectionChanged += (_, _) => UpdateButtons();
+            grid.CellDoubleClick += async (_, e) =>
+            {
+                if (CanManage && e.RowIndex >= 0 && Selected() is ProductDto p)
+                    await EditAsync(p);
+            };
+
+            var buttons = CanManage ? new Control[] { btnEdit, btnToggle } : Array.Empty<Control>();
+
+            Controls.Add(PageKit.Card("CATALOG", grid, buttons));
+            Controls.Add(filterBar);
+            Controls.Add(PageKit.Header("Products", "The flowers and items your shop sells", btnNew));
+
+            ResumeLayout(false);
+            PerformLayout();
         }
 
-        private async Task LoadProductsAsync()
+        private async Task LoadAsync()
         {
+            Cursor = Cursors.WaitCursor;
+
             try
             {
-                var products =
-                    await _http.GetFromJsonAsync<List<Product>>(ApiUrl);
+                var result = await _service.GetAllAsync();
 
-                _products =
-                    products ?? new List<Product>();
+                if (!result.Success || result.Data == null)
+                {
+                    MessageBox.Show(this, result.Message, "Unable to load products",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
 
-                DisplayProducts(_products);
+                _all = result.Data;
+                ApplyFilter();
             }
-            catch (Exception ex)
+            finally
             {
-                MessageBox.Show(
-                    "Unable to load products.\n\n" +
-                    "Make sure the CRM API is running.\n\n" +
-                    ex.Message,
-                    "Connection Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
+                Cursor = Cursors.Default;
             }
         }
 
-        private void DisplayProducts(
-            List<Product> products)
+        private void ApplyFilter()
         {
-            dgvProducts.Rows.Clear();
+            int? keep = Selected()?.ProductId;
+            string filter = chipFilter.SelectedValue;
+            string search = txtSearch.Text.Trim();
 
-            foreach (var product in products)
+            IEnumerable<ProductDto> query = filter switch
             {
-                dgvProducts.Rows.Add(
-                    product.ProductId,
-                    product.ProductCode,
-                    product.ProductName,
-                    $"₱{product.UnitPrice:N2}",
-                    product.IsActive
-                        ? "Active"
-                        : "Inactive",
-                    product.CreatedAt
-                        .ToLocalTime()
-                        .ToString("MMM dd, yyyy")
-                );
+                "Active" => _all.Where(p => p.IsActive),
+                "Inactive" => _all.Where(p => !p.IsActive),
+                _ => _all
+            };
+
+            if (search.Length > 0)
+            {
+                query = query.Where(p =>
+                    p.ProductCode.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    p.ProductName.Contains(search, StringComparison.OrdinalIgnoreCase));
             }
+
+            grid.Rows.Clear();
+
+            foreach (var p in query)
+            {
+                int i = grid.Rows.Add(p.ProductCode, p.ProductName, FloraTheme.Money(p.UnitPrice), p.IsActive ? "Active" : "Inactive");
+                grid.Rows[i].Tag = p;
+                grid.Rows[i].Selected = p.ProductId == keep;
+            }
+
+            if (keep == null)
+                grid.ClearSelection();
+
+            UpdateButtons();
         }
 
-        private void TxtSearch_TextChanged(
-            object? sender,
-            EventArgs e)
+        private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
         {
-            string search =
-                txtSearch.Text.Trim().ToLower();
+            if (e.RowIndex < 0 || e.CellStyle == null || grid.Rows[e.RowIndex].Tag is not ProductDto p)
+                return;
 
-            if (string.IsNullOrWhiteSpace(search))
+            if (e.ColumnIndex == 1)
+                e.CellStyle.Font = FloraTheme.Bold(9F);
+
+            if (e.ColumnIndex == 3)
+                e.CellStyle.ForeColor = p.IsActive ? FloraTheme.Success : FloraTheme.TextMuted;
+            else if (!p.IsActive)
+                e.CellStyle.ForeColor = FloraTheme.TextMuted;
+        }
+
+        private ProductDto? Selected() =>
+            grid.SelectedRows.Count > 0 ? grid.SelectedRows[0].Tag as ProductDto : null;
+
+        private void UpdateButtons()
+        {
+            var p = Selected();
+            btnEdit.Enabled = btnToggle.Enabled = p != null;
+            btnToggle.Text = p is { IsActive: false } ? "Activate" : "Deactivate";
+        }
+
+        private async Task EditAsync(ProductDto? product)
+        {
+            using var dialog = new ProductEditForm(_service, product);
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                await LoadAsync();
+        }
+
+        private async Task ToggleAsync()
+        {
+            if (Selected() is not ProductDto p)
+                return;
+
+            var result = await _service.SetActiveAsync(p.ProductId, !p.IsActive);
+
+            if (!result.Success)
             {
-                DisplayProducts(_products);
+                MessageBox.Show(this, result.Message, "Product status", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            var filtered =
-                _products.FindAll(p =>
-                    p.ProductCode
-                        .ToLower()
-                        .Contains(search)
-                    ||
-                    p.ProductName
-                        .ToLower()
-                        .Contains(search));
-
-            DisplayProducts(filtered);
-        }
-
-        private async void BtnRefresh_Click(
-            object? sender,
-            EventArgs e)
-        {
-            await LoadProductsAsync();
-        }
-
-        private async void BtnAddProduct_Click(
-            object? sender,
-            EventArgs e)
-        {
-            using ProductEditForm form =
-                new ProductEditForm();
-
-            if (form.ShowDialog() == DialogResult.OK)
-            {
-                await LoadProductsAsync();
-            }
-        }
-
-        private void BtnViewProduct_Click(
-            object? sender,
-            EventArgs e)
-        {
-            if (dgvProducts.SelectedRows.Count == 0)
-            {
-                MessageBox.Show(
-                    "Please select a product first.",
-                    "Product Required",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-
-                return;
-            }
-
-            string productName =
-                dgvProducts
-                    .SelectedRows[0]
-                    .Cells["ProductName"]
-                    .Value?
-                    .ToString() ?? "";
-
-            MessageBox.Show(
-                $"Product: {productName}",
-                "Product Details",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-        }
-
-        private void InitializeComponent()
-        {
-            Text =
-                "Florafern CRM - Products";
-
-            StartPosition =
-                FormStartPosition.CenterScreen;
-
-            Size =
-                new Size(1100, 700);
-
-            BackColor =
-                Color.FromArgb(247, 234, 247);
-
-            Label lblTitle = new Label
-            {
-                Text = "Products",
-                Font = new Font(
-                    "Segoe UI",
-                    24F,
-                    FontStyle.Bold),
-                ForeColor =
-                    Color.FromArgb(87, 23, 85),
-                Location =
-                    new Point(35, 30),
-                AutoSize = true
-            };
-
-            Label lblSubtitle = new Label
-            {
-                Text =
-                    "Manage products used in Florafern sales transactions",
-                Font =
-                    new Font("Segoe UI", 10F),
-                ForeColor =
-                    Color.FromArgb(146, 95, 145),
-                Location =
-                    new Point(38, 75),
-                AutoSize = true
-            };
-
-            txtSearch.Location =
-                new Point(35, 120);
-
-            txtSearch.Size =
-                new Size(350, 32);
-
-            txtSearch.Font =
-                new Font("Segoe UI", 10F);
-
-            txtSearch.PlaceholderText =
-                "Search product...";
-
-            txtSearch.TextChanged +=
-                TxtSearch_TextChanged;
-
-            Button btnAddProduct = new Button
-            {
-                Text = "+ Add Product",
-                Location =
-                    new Point(720, 118),
-                Size =
-                    new Size(150, 36),
-                BackColor =
-                    Color.FromArgb(128, 32, 125),
-                ForeColor =
-                    Color.White,
-                FlatStyle =
-                    FlatStyle.Flat,
-                Font =
-                    new Font(
-                        "Segoe UI",
-                        9F,
-                        FontStyle.Bold)
-            };
-
-            btnAddProduct.FlatAppearance
-                .BorderSize = 0;
-
-            btnAddProduct.Click +=
-                BtnAddProduct_Click;
-
-            Button btnView = new Button
-            {
-                Text = "View",
-                Location =
-                    new Point(880, 118),
-                Size =
-                    new Size(80, 36),
-                BackColor =
-                    Color.White,
-                ForeColor =
-                    Color.FromArgb(87, 23, 85),
-                FlatStyle =
-                    FlatStyle.Flat,
-                Font =
-                    new Font(
-                        "Segoe UI",
-                        9F,
-                        FontStyle.Bold)
-            };
-
-            btnView.Click +=
-                BtnViewProduct_Click;
-
-            Button btnRefresh = new Button
-            {
-                Text = "Refresh",
-                Location =
-                    new Point(970, 118),
-                Size =
-                    new Size(85, 36),
-                BackColor =
-                    Color.White,
-                ForeColor =
-                    Color.FromArgb(87, 23, 85),
-                FlatStyle =
-                    FlatStyle.Flat
-            };
-
-            btnRefresh.Click +=
-                BtnRefresh_Click;
-
-            dgvProducts.Location =
-                new Point(35, 175);
-
-            dgvProducts.Size =
-                new Size(1020, 430);
-
-            dgvProducts.BackgroundColor =
-                Color.White;
-
-            dgvProducts.BorderStyle =
-                BorderStyle.None;
-
-            dgvProducts.AllowUserToAddRows =
-                false;
-
-            dgvProducts.ReadOnly =
-                true;
-
-            dgvProducts.AutoSizeColumnsMode =
-                DataGridViewAutoSizeColumnsMode.Fill;
-
-            dgvProducts.SelectionMode =
-                DataGridViewSelectionMode.FullRowSelect;
-
-            dgvProducts.MultiSelect =
-                false;
-
-            dgvProducts.RowHeadersVisible =
-                false;
-
-            dgvProducts.AllowUserToResizeRows =
-                false;
-
-            dgvProducts.Columns.Add(
-                "ProductId",
-                "ID");
-
-            dgvProducts.Columns.Add(
-                "ProductCode",
-                "Product Code");
-
-            dgvProducts.Columns.Add(
-                "ProductName",
-                "Product Name");
-
-            dgvProducts.Columns.Add(
-                "UnitPrice",
-                "Unit Price");
-
-            dgvProducts.Columns.Add(
-                "Status",
-                "Status");
-
-            dgvProducts.Columns.Add(
-                "CreatedAt",
-                "Created");
-
-            dgvProducts.Columns["ProductId"]!
-                .FillWeight = 40;
-
-            dgvProducts.Columns["ProductCode"]!
-                .FillWeight = 90;
-
-            dgvProducts.Columns["ProductName"]!
-                .FillWeight = 150;
-
-            dgvProducts.Columns["UnitPrice"]!
-                .FillWeight = 80;
-
-            dgvProducts.Columns["Status"]!
-                .FillWeight = 70;
-
-            dgvProducts.Columns["CreatedAt"]!
-                .FillWeight = 90;
-
-            Controls.Add(lblTitle);
-            Controls.Add(lblSubtitle);
-            Controls.Add(txtSearch);
-            Controls.Add(btnAddProduct);
-            Controls.Add(btnView);
-            Controls.Add(btnRefresh);
-            Controls.Add(dgvProducts);
+            await LoadAsync();
         }
     }
 }
