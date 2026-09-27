@@ -25,6 +25,21 @@ public class SessionContext
     /// <summary>True when the user may only see their own branch's data.</summary>
     public bool IsBranchRestricted { get; set; }
 
+    /// <summary>
+    /// The branch picked in the header (Enterprise Owner/Manager): Dashboard, Sales, BI and Reports show
+    /// only this branch, and new sales are recorded there. Null = all branches.
+    /// </summary>
+    public int? ViewBranchId { get; set; }
+
+    /// <summary>Name of ViewBranchId, or empty when all branches are shown.</summary>
+    public string ViewBranchName { get; set; } = string.Empty;
+
+    /// <summary>Where a new sale will be recorded: the picked branch, otherwise the user's own branch.</summary>
+    public string SaleBranchName => ViewBranchId != null ? ViewBranchName : BranchName;
+
+    /// <summary>Owners and Managers of an Enterprise shop who are not tied to one branch can switch branches.</summary>
+    public bool CanChooseBranch => Has(Feature.Branching) && !IsBranchRestricted && (IsOwner || IsManager);
+
     /// <summary>What the shop's plan includes (sent by the API at sign-in).</summary>
     public HashSet<Feature> Features { get; set; } = new();
 

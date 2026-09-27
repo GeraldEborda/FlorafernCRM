@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -1139,7 +1140,9 @@ namespace CRMFlorafern
 
             pnlConfirm.Controls.Add(new Label
             {
-                Text = $"Staff: {_session.FullName}  {FloraTheme.Bullet}  {DateTime.Now:MMMM d, yyyy}",
+                Text = _session.Has(Feature.Branching)
+                    ? $"Staff: {_session.FullName}  {FloraTheme.Bullet}  {_session.SaleBranchName}  {FloraTheme.Bullet}  {DateTime.Now:MMMM d, yyyy}"
+                    : $"Staff: {_session.FullName}  {FloraTheme.Bullet}  {DateTime.Now:MMMM d, yyyy}",
                 ForeColor = FloraTheme.TextMuted,
                 Font = FloraTheme.Regular(8.5F),
                 AutoSize = true,
@@ -1161,6 +1164,7 @@ namespace CRMFlorafern
                 PaymentMethod = chipMethod.SelectedValue,
                 AmountPaid = AmountPaidNow(),
                 PointsToRedeem = PointsToRedeem,
+                BranchId = _session.ViewBranchId,   // the branch picked in the header; null = user's own branch
                 Items = _cart
                     .Select(l => new CreateSaleItemRequest { ProductId = l.Product.ProductId, Quantity = l.Quantity })
                     .ToList()

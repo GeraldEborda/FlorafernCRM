@@ -428,7 +428,7 @@ namespace CRMFlorafern
 
             try
             {
-                var response = await _service.GetAsync(option.Key, dtpFrom.Value.Date, dtpTo.Value.Date);
+                var response = await _service.GetAsync(option.Key, dtpFrom.Value.Date, dtpTo.Value.Date, _session.ViewBranchId);
 
                 if (!response.Success || response.Data == null)
                 {

@@ -4,8 +4,10 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Net.Http;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
+using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
@@ -29,6 +31,10 @@ namespace CRMFlorafern.Forms
         private readonly NavButton btnSignOut = new("Sign Out", IconKind.SignOut);
 
         private NavButton? activeButton;
+
+        // Enterprise Owner/Manager: which branch Dashboard, Sales, BI and Reports show.
+        private readonly ComboBox cmbBranch = new();
+        private bool _fillingBranches;
 
         /// <summary>True when the user chose Sign Out (Program.cs then shows the login again).</summary>
         public bool SignedOut { get; private set; }
@@ -63,6 +69,7 @@ namespace CRMFlorafern.Forms
             (SecMarketing, "Credit & Balances", IconKind.Card),
             (SecMarketing, "Notifications", IconKind.Bell),
             (SecAdmin, "Reports", IconKind.Chart),
+            (SecAdmin, "Branches", IconKind.Store),
             (SecAdmin, "Users", IconKind.Users),
             (SecAdmin, "Audit Logs", IconKind.Clipboard),
             (SecAdmin, "Subscription", IconKind.Card),
@@ -83,6 +90,7 @@ namespace CRMFlorafern.Forms
             (SecMarketing, "Credit & Balances", IconKind.Card),
             (SecMarketing, "Notifications", IconKind.Bell),
             (SecAdmin, "Reports", IconKind.Chart),
+            (SecAdmin, "Branches", IconKind.Store),
             (SecAdmin, "Users", IconKind.Users),
             (SecAdmin, "Terms & Conditions", IconKind.File),
             (SecAdmin, "Settings", IconKind.Gear)
@@ -275,7 +283,84 @@ namespace CRMFlorafern.Forms
                 pnlUser.Controls.Add(tierPill);
             }
 
+            // Added before the user chip so it docks to the chip's left.
+            if (_session.CanChooseBranch)
+                pnlHeader.Controls.Add(BuildBranchPicker());
+
             pnlHeader.Controls.Add(pnlUser);
+        }
+
+        private Panel BuildBranchPicker()
+        {
+            var host = new Panel
+            {
+                Dock = DockStyle.Right,
+                Width = 230,
+                BackColor = Color.White
+            };
+
+            host.Controls.Add(new Label
+            {
+                Text = "VIEWING BRANCH",
+                Font = FloraTheme.Bold(7F),
+                ForeColor = FloraTheme.TextMuted,
+                AutoSize = true,
+                UseMnemonic = false,
+                Location = new Point(10, 9)
+            });
+
+            cmbBranch.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbBranch.FlatStyle = FlatStyle.Flat;
+            cmbBranch.BackColor = Color.White;
+            cmbBranch.Font = FloraTheme.Regular(9.5F);
+            cmbBranch.DisplayMember = nameof(BranchDto.Name);
+            cmbBranch.Location = new Point(10, 27);
+            cmbBranch.Width = 205;
+            cmbBranch.SelectedIndexChanged += CmbBranch_SelectedIndexChanged;
+            host.Controls.Add(cmbBranch);
+
+            return host;
+        }
+
+        /// <summary>Fills the branch picker: "All branches" plus every active branch.</summary>
+        private async Task LoadBranchPickerAsync()
+        {
+            var result = await new BranchService(_api).GetAllAsync();
+            if (!result.Success || result.Data == null)
+                return;   // the picker just stays empty; every screen still shows all branches
+
+            _fillingBranches = true;
+            try
+            {
+                cmbBranch.Items.Clear();
+                cmbBranch.Items.Add(new BranchDto { BranchId = 0, Name = "All branches" });
+
+                foreach (var b in result.Data.Where(b => b.IsActive))
+                    cmbBranch.Items.Add(b);
+
+                int selected = cmbBranch.Items.Cast<BranchDto>()
+                    .ToList()
+                    .FindIndex(b => b.BranchId == (_session.ViewBranchId ?? 0));
+
+                cmbBranch.SelectedIndex = Math.Max(0, selected);
+            }
+            finally
+            {
+                _fillingBranches = false;
+            }
+        }
+
+        private void CmbBranch_SelectedIndexChanged(object? sender, EventArgs e)
+        {
+            if (_fillingBranches || cmbBranch.SelectedItem is not BranchDto branch)
+                return;
+
+            _session.ViewBranchId = branch.BranchId == 0 ? null : branch.BranchId;
+            _session.ViewBranchName = branch.BranchId == 0 ? string.Empty : branch.Name;
+
+            // Reload the open screen so it shows the chosen branch.
+            if (activeButton != null)
+                LoadModule(activeButton.Text);
         }
 
         private void BuildSidebar()
@@ -354,6 +439,9 @@ namespace CRMFlorafern.Forms
                 SetActiveButton(first);
                 LoadModule(firstLabel);
             }
+
+            if (_session.CanChooseBranch)
+                _ = LoadBranchPickerAsync();
         }
 
         private static (string? Section, string Label, IconKind Icon)[] GetMenuFor(string role)
@@ -492,6 +580,17 @@ namespace CRMFlorafern.Forms
                     case "Reports":
                         module = new ReportsForm(_api, _session);
                         break;
+
+                    case "Branches":
+                        {
+                            var branches = new BranchesForm(_api, _session);
+
+                            // Added or (de)activated branches show up in the header picker straight away.
+                            branches.BranchesChanged += () => _ = LoadBranchPickerAsync();
+
+                            module = branches;
+                            break;
+                        }
 
                     case "Credit & Balances":
                         module = new CreditBalancesForm(_api, _session);
@@ -670,9 +769,9 @@ namespace CRMFlorafern.Forms
             return (first + last).ToUpperInvariant();
         }
 
-        /// <summary>"Petal &amp; Stem", or "Florafern Flowers · Lanang Branch" for shops with branches.</summary>
+        /// <summary>"Petal &amp; Stem", or "Florafern Flowers · Lanang Branch" for staff tied to one branch.</summary>
         private string ShopLabel() =>
-            _session.Has(Feature.Branching) && !string.IsNullOrEmpty(_session.BranchName)
+            _session.IsBranchRestricted && !string.IsNullOrEmpty(_session.BranchName)
                 ? $"{_session.TenantName} · {_session.BranchName}"
                 : _session.TenantName;
 

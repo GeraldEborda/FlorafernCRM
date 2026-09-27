@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -27,6 +28,7 @@ namespace CRMFlorafern
         private const string ColBalance = "colBalance";
         private const string ColStatus = "colStatus";
         private const string ColMethod = "colMethod";
+        private const string ColBranch = "colBranch";
 
         private readonly ApiClient _api;
         private readonly SalesService _service;
@@ -251,6 +253,11 @@ namespace CRMFlorafern
             grid.Columns.Add(Col(ColStatus, "STATUS", 70, DataGridViewContentAlignment.MiddleCenter, 90));
             grid.Columns.Add(Col(ColMethod, "PAYMENT", 70, DataGridViewContentAlignment.MiddleLeft, 85));
 
+            // Only Enterprise shops have more than one branch.
+            var branchCol = Col(ColBranch, "BRANCH", 80, DataGridViewContentAlignment.MiddleLeft, 100);
+            branchCol.Visible = _session.Has(Feature.Branching);
+            grid.Columns.Add(branchCol);
+
             grid.CellPainting += Grid_CellPainting;
             grid.CellFormatting += Grid_CellFormatting;
             grid.CellDoubleClick += Grid_CellDoubleClick;
@@ -285,7 +292,7 @@ namespace CRMFlorafern
 
             try
             {
-                var result = await _service.GetAllAsync();
+                var result = await _service.GetAllAsync(_session.ViewBranchId);
 
                 if (!result.Success)
                 {
@@ -345,7 +352,8 @@ namespace CRMFlorafern
                     s.AmountPaid,
                     s.RemainingBalance,
                     s.PaymentStatus,
-                    s.PaymentMethod);
+                    s.PaymentMethod,
+                    s.BranchName);
 
                 grid.Rows[index].Tag = s;
             }
@@ -407,6 +415,7 @@ namespace CRMFlorafern
 
                 case ColItems:
                 case ColMethod:
+                case ColBranch:
                     style.ForeColor = FloraTheme.TextMuted;
                     break;
             }

@@ -16,9 +16,10 @@ namespace CRMFlorafern.Services
             _http = api.HttpClient;
         }
 
-        public Task<ApiResult<List<SaleListItemDto>>> GetAllAsync() =>
+        /// <summary>branchId: one branch (Enterprise), or null for every branch the user may see.</summary>
+        public Task<ApiResult<List<SaleListItemDto>>> GetAllAsync(int? branchId = null) =>
             ApiCall.SendAsync<List<SaleListItemDto>>(
-                () => _http.GetAsync("api/sales"));
+                () => _http.GetAsync("api/sales" + (branchId is int b ? $"?branchId={b}" : "")));
 
         public Task<ApiResult<List<ProductDto>>> GetProductsAsync() =>
             ApiCall.SendAsync<List<ProductDto>>(

@@ -293,7 +293,7 @@ namespace CRMFlorafern
 
             try
             {
-                var result = await _service.GetSummaryAsync();
+                var result = await _service.GetSummaryAsync(_session.ViewBranchId);
 
                 if (!result.Success || result.Data == null)
                 {

@@ -3,6 +3,7 @@ using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,10 +28,12 @@ public class BusinessIntelligenceController : ControllerBase
     private const string Lost = "Lost";
 
     private readonly CrmDbContext _db;
+    private readonly ITenantContext _tenant;
 
-    public BusinessIntelligenceController(CrmDbContext db)
+    public BusinessIntelligenceController(CrmDbContext db, ITenantContext tenant)
     {
         _db = db;
+        _tenant = tenant;
     }
 
     private sealed class SaleRow
@@ -55,7 +58,7 @@ public class BusinessIntelligenceController : ControllerBase
     }
 
     [HttpGet("summary")]
-    public async Task<ActionResult<BiSummaryDto>> GetSummary()
+    public async Task<ActionResult<BiSummaryDto>> GetSummary([FromQuery] int? branchId)
     {
         DateTime now = DateTime.UtcNow;
         DateTime windowStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-11);
@@ -64,7 +67,9 @@ public class BusinessIntelligenceController : ControllerBase
         // raw data (a few hundred rows - fine to analyse in memory)
         // ---------------------------------------------------------
 
+        // Analyse one branch's sales (staff assigned to a branch: always their branch) or the whole shop.
         var saleRows = await _db.SalesTransactions
+            .InBranch(BranchScope.Resolve(_tenant, branchId))
             .AsNoTracking()
             .Select(s => new
             {

@@ -3,6 +3,7 @@ using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,21 +20,25 @@ namespace CRMFlorafern.api.Controllers
         private static readonly string[] PaymentMethods = { "Cash", "GCash", "PayMaya", "Card" };
 
         private readonly CrmDbContext _context;
+        private readonly ITenantContext _tenant;
 
-        public SalesController(CrmDbContext context)
+        public SalesController(CrmDbContext context, ITenantContext tenant)
         {
             _context = context;
+            _tenant = tenant;
         }
 
         // =========================================================
-        // GET: api/sales  (newest first)
+        // GET: api/sales?branchId=2  (newest first; staff assigned to a branch only see that branch)
         // =========================================================
 
         [HttpGet]
-        public async Task<ActionResult<List<SaleListItemDto>>> GetSales()
+        public async Task<ActionResult<List<SaleListItemDto>>> GetSales([FromQuery] int? branchId)
         {
             var sales = await _context.SalesTransactions
+                .InBranch(BranchScope.Resolve(_tenant, branchId))
                 .AsNoTracking()
+                .Include(s => s.Branch)
                 .Include(s => s.SalesDetails)
                     .ThenInclude(d => d.Product)
                 .OrderByDescending(s => s.TransactionDate)
@@ -54,7 +59,9 @@ namespace CRMFlorafern.api.Controllers
         public async Task<ActionResult<SaleListItemDto>> GetSale(int id)
         {
             var sale = await _context.SalesTransactions
+                .InBranch(BranchScope.Resolve(_tenant, null))
                 .AsNoTracking()
+                .Include(s => s.Branch)
                 .Include(s => s.SalesDetails)
                     .ThenInclude(d => d.Product)
                 .FirstOrDefaultAsync(s => s.SalesTransactionId == id);
@@ -98,6 +105,20 @@ namespace CRMFlorafern.api.Controllers
 
             if (!customer.IsActive)
                 return Bad("This customer is inactive. Reactivate them before recording a sale.");
+
+            // ---- branch: staff assigned to a branch always sell at their own branch ----
+
+            int? branchId = _tenant.IsBranchRestricted
+                ? _tenant.BranchId
+                : request.BranchId ?? _tenant.BranchId;
+
+            var branch = await _context.Branches.FirstOrDefaultAsync(b => b.BranchId == branchId);
+
+            if (branch == null)
+                return Bad("Branch not found.");
+
+            if (!branch.IsActive)
+                return Bad($"{branch.Name} is inactive. Choose another branch.");
 
             // Merge duplicate product lines
             var wanted = request.Items
@@ -186,6 +207,7 @@ namespace CRMFlorafern.api.Controllers
             var transaction = new SalesTransaction
             {
                 CustomerId = customer.CustomerId,
+                BranchId = branch.BranchId,
                 TransactionDate = DateTime.UtcNow,
                 Subtotal = subtotal,
                 Discount = pointsDiscount,
@@ -221,6 +243,7 @@ namespace CRMFlorafern.api.Controllers
                 CustomerName = $"{customer.FirstName} {customer.LastName}".Trim(),
                 PaymentMethod = method,
                 PaymentStatus = status,
+                BranchName = branch.Name,
                 Subtotal = subtotal,
                 PointsDiscount = pointsDiscount,
                 TotalAmount = total,
@@ -287,7 +310,9 @@ namespace CRMFlorafern.api.Controllers
                 AmountPaid = s.AmountPaid,
                 RemainingBalance = s.RemainingBalance,
                 PaymentStatus = s.PaymentStatus,
-                PaymentMethod = s.PaymentMethod
+                PaymentMethod = s.PaymentMethod,
+                BranchId = s.BranchId,
+                BranchName = s.Branch?.Name ?? string.Empty
             };
         }
     }

@@ -3,6 +3,7 @@ using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,15 +19,20 @@ namespace CRMFlorafern.api.Controllers;
 public class DashboardController : ControllerBase
 {
     private readonly CrmDbContext _db;
+    private readonly ITenantContext _tenant;
 
-    public DashboardController(CrmDbContext db)
+    public DashboardController(CrmDbContext db, ITenantContext tenant)
     {
         _db = db;
+        _tenant = tenant;
     }
 
+    /// <summary>Customer numbers are shop-wide; sales numbers follow branchId (staff assigned to a branch: their branch).</summary>
     [HttpGet("summary")]
-    public async Task<ActionResult<DashboardSummaryDto>> GetSummary()
+    public async Task<ActionResult<DashboardSummaryDto>> GetSummary([FromQuery] int? branchId)
     {
+        var sales = _db.SalesTransactions.InBranch(BranchScope.Resolve(_tenant, branchId));
+
         DateTime now = DateTime.Now;
         DateTime today = now.Date;
         DateTime monthStart = new(now.Year, now.Month, 1);
@@ -50,7 +56,7 @@ public class DashboardController : ControllerBase
 
         // ---------------- sales (last 6 months) ----------------
 
-        var rows = await _db.SalesTransactions
+        var rows = await sales
             .AsNoTracking()
             .Where(s => s.TransactionDate >= sinceUtc)
             .Select(s => new { s.TransactionDate, s.TotalAmount })
@@ -85,7 +91,7 @@ public class DashboardController : ControllerBase
 
         // ---------------- customer mix ----------------
 
-        var purchaseCounts = await _db.SalesTransactions
+        var purchaseCounts = await sales
             .AsNoTracking()
             .GroupBy(s => s.CustomerId)
             .Select(g => new { CustomerId = g.Key, Count = g.Count() })
@@ -96,7 +102,7 @@ public class DashboardController : ControllerBase
 
         // ---------------- top customers + recent transactions ----------------
 
-        var topRows = await _db.SalesTransactions
+        var topRows = await sales
             .AsNoTracking()
             .GroupBy(s => s.CustomerId)
             .Select(g => new { CustomerId = g.Key, Total = g.Sum(s => s.TotalAmount) })
@@ -104,7 +110,7 @@ public class DashboardController : ControllerBase
             .Take(5)
             .ToListAsync();
 
-        var recentRows = await _db.SalesTransactions
+        var recentRows = await sales
             .AsNoTracking()
             .OrderByDescending(s => s.TransactionDate)
             .ThenByDescending(s => s.SalesTransactionId)

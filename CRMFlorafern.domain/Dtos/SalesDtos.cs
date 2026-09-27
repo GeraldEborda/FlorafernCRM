@@ -57,6 +57,12 @@ public class CreateSaleRequest
     /// <summary>0 or a multiple of 100. Each point is worth ₱1 off.</summary>
     public int PointsToRedeem { get; set; }
 
+    /// <summary>
+    /// Enterprise shops: the branch the sale is made at. Ignored for staff assigned to one branch
+    /// (their sales always go to their branch). Null = the user's working branch.
+    /// </summary>
+    public int? BranchId { get; set; }
+
     public List<CreateSaleItemRequest> Items { get; set; } = new();
 }
 

@@ -1,8 +1,10 @@
 ﻿using System.Globalization;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -27,11 +29,18 @@ public class ReportsController : ControllerBase
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     private readonly CrmDbContext _db;
+    private readonly ITenantContext _tenant;
 
-    public ReportsController(CrmDbContext db)
+    // Set per request in Get: the branch whose sales the report covers (null = all branches).
+    private int? _branchId;
+
+    public ReportsController(CrmDbContext db, ITenantContext tenant)
     {
         _db = db;
+        _tenant = tenant;
     }
+
+    private IQueryable<SalesTransaction> Sales() => _db.SalesTransactions.InBranch(_branchId);
 
     private sealed class SaleRow
     {
@@ -76,8 +85,11 @@ public class ReportsController : ControllerBase
     public async Task<ActionResult<ReportResultDto>> Get(
         string key,
         [FromQuery] DateTime from,
-        [FromQuery] DateTime to)
+        [FromQuery] DateTime to,
+        [FromQuery] int? branchId)
     {
+        _branchId = BranchScope.Resolve(_tenant, branchId);
+
         if (from == default || to == default)
             return BadRequest(new { message = "Please choose a start and end date." });
 
@@ -122,7 +134,7 @@ public class ReportsController : ControllerBase
         DateTime fromUtc = DateTime.SpecifyKind(from, DateTimeKind.Local).ToUniversalTime();
         DateTime toUtc = DateTime.SpecifyKind(to.AddDays(1), DateTimeKind.Local).ToUniversalTime();
 
-        var saleRows = await _db.SalesTransactions
+        var saleRows = await Sales()
             .AsNoTracking()
             .Select(s => new
             {
@@ -373,7 +385,7 @@ public class ReportsController : ControllerBase
     {
         var lines = await (
             from d in _db.SalesDetails.AsNoTracking()
-            join s in _db.SalesTransactions.AsNoTracking() on d.SalesTransactionId equals s.SalesTransactionId
+            join s in Sales().AsNoTracking() on d.SalesTransactionId equals s.SalesTransactionId
             where s.TransactionDate >= c.FromUtc && s.TransactionDate < c.ToUtc
             select new { d.ProductId, d.Quantity, d.Subtotal })
             .ToListAsync();

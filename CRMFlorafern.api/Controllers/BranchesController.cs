@@ -1,0 +1,265 @@
+using CRMFlorafern.api.Security;
+using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
+using CRMFlorafern.domain.Enums;
+using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CRMFlorafern.api.Controllers;
+
+/// <summary>
+/// Branch management for Enterprise shops. Owner and Manager can view; only the Owner can add,
+/// edit, (de)activate branches and move staff between branches.
+/// </summary>
+[ApiController]
+[Route("api/branches")]
+[SessionAuth(UserRole.Owner, UserRole.Manager)]
+[RequireFeature(Feature.Branching)]
+public class BranchesController : ControllerBase
+{
+    private readonly CrmDbContext _db;
+    private readonly ITenantContext _tenant;
+
+    public BranchesController(CrmDbContext db, ITenantContext tenant)
+    {
+        _db = db;
+        _tenant = tenant;
+    }
+
+    // =============================================================
+    // GET: api/branches
+    // =============================================================
+
+    [HttpGet]
+    public async Task<ActionResult<List<BranchDto>>> GetBranches()
+    {
+        int tenantId = _tenant.TenantId!.Value;
+
+        var staffPerBranch = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.TenantId == tenantId && u.IsActive && u.BranchId != null)
+            .GroupBy(u => u.BranchId!.Value)
+            .Select(g => new { BranchId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.BranchId, x => x.Count);
+
+        var branches = await _db.Branches
+            .AsNoTracking()
+            .OrderByDescending(b => b.IsMain)
+            .ThenBy(b => b.Name)
+            .ToListAsync();
+
+        return Ok(branches.Select(b => ToDto(b, staffPerBranch.GetValueOrDefault(b.BranchId))).ToList());
+    }
+
+    // =============================================================
+    // POST: api/branches
+    // =============================================================
+
+    [HttpPost]
+    [SessionAuth(UserRole.Owner)]
+    public async Task<ActionResult<BranchDto>> CreateBranch([FromBody] SaveBranchRequest request)
+    {
+        if (Validate(request) is string error)
+            return BadRequest(new { message = error });
+
+        string name = request.Name.Trim();
+
+        if (await _db.Branches.AnyAsync(b => b.Name == name))
+            return Conflict(new { message = $"There is already a branch called \"{name}\"." });
+
+        var branch = new Branch
+        {
+            Name = name,
+            Address = request.Address.Trim(),
+            ContactNumber = request.ContactNumber.Trim(),
+            IsMain = false,
+            IsActive = true
+        };
+
+        _db.Branches.Add(branch);
+        await _db.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetBranches), null, ToDto(branch, 0));
+    }
+
+    // =============================================================
+    // PUT: api/branches/5
+    // =============================================================
+
+    [HttpPut("{id:int}")]
+    [SessionAuth(UserRole.Owner)]
+    public async Task<ActionResult<BranchDto>> UpdateBranch(int id, [FromBody] SaveBranchRequest request)
+    {
+        if (Validate(request) is string error)
+            return BadRequest(new { message = error });
+
+        var branch = await _db.Branches.FirstOrDefaultAsync(b => b.BranchId == id);
+        if (branch == null)
+            return NotFound(new { message = "Branch not found." });
+
+        string name = request.Name.Trim();
+
+        if (await _db.Branches.AnyAsync(b => b.Name == name && b.BranchId != id))
+            return Conflict(new { message = $"There is already a branch called \"{name}\"." });
+
+        branch.Name = name;
+        branch.Address = request.Address.Trim();
+        branch.ContactNumber = request.ContactNumber.Trim();
+
+        await _db.SaveChangesAsync();
+
+        return Ok(ToDto(branch, await StaffCountAsync(id)));
+    }
+
+    // =============================================================
+    // PUT: api/branches/5/status
+    // =============================================================
+
+    [HttpPut("{id:int}/status")]
+    [SessionAuth(UserRole.Owner)]
+    public async Task<ActionResult<BranchDto>> SetStatus(int id, [FromBody] SetBranchStatusRequest request)
+    {
+        var branch = await _db.Branches.FirstOrDefaultAsync(b => b.BranchId == id);
+        if (branch == null)
+            return NotFound(new { message = "Branch not found." });
+
+        int staff = await StaffCountAsync(id);
+
+        if (!request.IsActive)
+        {
+            if (branch.IsMain)
+                return BadRequest(new { message = "The main branch cannot be deactivated." });
+
+            if (staff > 0)
+                return BadRequest(new
+                {
+                    message = $"{staff} staff account{(staff == 1 ? " is" : "s are")} assigned to this branch. " +
+                              "Move them to another branch first."
+                });
+        }
+
+        branch.IsActive = request.IsActive;
+        await _db.SaveChangesAsync();
+
+        return Ok(ToDto(branch, staff));
+    }
+
+    // =============================================================
+    // GET: api/branches/staff
+    // =============================================================
+
+    [HttpGet("staff")]
+    [SessionAuth(UserRole.Owner)]
+    public async Task<ActionResult<List<StaffBranchDto>>> GetStaff()
+    {
+        int tenantId = _tenant.TenantId!.Value;
+
+        // Users are not tenant-filtered (sign-in needs them), so limit to this shop explicitly.
+        var staff = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.TenantId == tenantId)
+            .OrderBy(u => u.Role)
+            .ThenBy(u => u.FirstName)
+            .Select(u => new StaffBranchDto
+            {
+                UserId = u.UserId,
+                FullName = (u.FirstName + " " + u.LastName).Trim(),
+                Username = u.Username,
+                Role = u.Role.ToString(),
+                IsActive = u.IsActive,
+                BranchId = u.BranchId,
+                BranchName = u.Branch != null ? u.Branch.Name : "All branches"
+            })
+            .ToListAsync();
+
+        return Ok(staff);
+    }
+
+    // =============================================================
+    // PUT: api/branches/staff/5   (assign a staff account to a branch)
+    // =============================================================
+
+    [HttpPut("staff/{userId:int}")]
+    [SessionAuth(UserRole.Owner)]
+    public async Task<ActionResult<StaffBranchDto>> AssignStaff(int userId, [FromBody] AssignBranchRequest request)
+    {
+        int tenantId = _tenant.TenantId!.Value;
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.TenantId == tenantId);
+        if (user == null)
+            return NotFound(new { message = "Staff account not found." });
+
+        if (user.Role == UserRole.Owner && request.BranchId != null)
+            return BadRequest(new { message = "Owners always work across all branches." });
+
+        Branch? branch = null;
+
+        if (request.BranchId is int branchId)
+        {
+            branch = await _db.Branches.FirstOrDefaultAsync(b => b.BranchId == branchId);
+
+            if (branch == null)
+                return NotFound(new { message = "Branch not found." });
+
+            if (!branch.IsActive)
+                return BadRequest(new { message = "Staff cannot be assigned to an inactive branch." });
+        }
+
+        user.BranchId = branch?.BranchId;
+        await _db.SaveChangesAsync();
+
+        return Ok(new StaffBranchDto
+        {
+            UserId = user.UserId,
+            FullName = user.FullName,
+            Username = user.Username,
+            Role = user.Role.ToString(),
+            IsActive = user.IsActive,
+            BranchId = user.BranchId,
+            BranchName = branch?.Name ?? "All branches"
+        });
+    }
+
+    // =============================================================
+    // helpers
+    // =============================================================
+
+    private static string? Validate(SaveBranchRequest? request)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Name))
+            return "Branch name is required.";
+
+        if (request.Name.Trim().Length > 100)
+            return "Branch name must be 100 characters or fewer.";
+
+        if ((request.Address ?? string.Empty).Trim().Length > 300)
+            return "Address must be 300 characters or fewer.";
+
+        if ((request.ContactNumber ?? string.Empty).Trim().Length > 30)
+            return "Contact number must be 30 characters or fewer.";
+
+        request.Address ??= string.Empty;
+        request.ContactNumber ??= string.Empty;
+        return null;
+    }
+
+    private Task<int> StaffCountAsync(int branchId)
+    {
+        int tenantId = _tenant.TenantId!.Value;
+        return _db.Users.CountAsync(u => u.TenantId == tenantId && u.IsActive && u.BranchId == branchId);
+    }
+
+    private static BranchDto ToDto(Branch b, int staffCount) => new()
+    {
+        BranchId = b.BranchId,
+        Name = b.Name,
+        Address = b.Address,
+        ContactNumber = b.ContactNumber,
+        IsMain = b.IsMain,
+        IsActive = b.IsActive,
+        StaffCount = staffCount,
+        CreatedAt = b.CreatedAt
+    };
+}

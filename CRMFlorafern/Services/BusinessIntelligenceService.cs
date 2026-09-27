@@ -14,8 +14,9 @@ namespace CRMFlorafern.Services
             _http = api.HttpClient;
         }
 
-        public Task<ApiResult<BiSummaryDto>> GetSummaryAsync() =>
+        /// <summary>branchId: analyse one branch's sales (Enterprise), or null for the whole shop.</summary>
+        public Task<ApiResult<BiSummaryDto>> GetSummaryAsync(int? branchId = null) =>
             ApiCall.SendAsync<BiSummaryDto>(
-                () => _http.GetAsync("api/bi/summary"));
+                () => _http.GetAsync("api/bi/summary" + (branchId is int b ? $"?branchId={b}" : "")));
     }
 }
