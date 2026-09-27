@@ -46,6 +46,12 @@ public class SaleListItemDto
     public decimal RemainingBalance { get; set; }
     public string PaymentStatus { get; set; } = string.Empty;
     public string PaymentMethod { get; set; } = string.Empty;
+
+    /// <summary>Approved manual discount (Discount above is the points redemption).</summary>
+    public decimal ManualDiscount { get; set; }
+    public string? DiscountCode { get; set; }
+    public string? DiscountReason { get; set; }
+
     public int BranchId { get; set; }
     public string BranchName { get; set; } = string.Empty;
 
@@ -69,6 +75,27 @@ public class CreateSaleRequest
 
     /// <summary>0 or a multiple of 100. Each point is worth ₱1 off.</summary>
     public int PointsToRedeem { get; set; }
+
+    // ---- manual discount (optional; needs Manager/Owner approval) ----
+
+    /// <summary>"Percent" or "Amount" (pesos). Ignored when DiscountValue is 0.</summary>
+    public string? DiscountType { get; set; }
+
+    /// <summary>The percentage (e.g. 10) or peso amount (e.g. 150). Applied after points. 0 = no discount.</summary>
+    public decimal DiscountValue { get; set; }
+
+    /// <summary>Optional coupon / promo code, e.g. "VDAY15".</summary>
+    public string? DiscountCode { get; set; }
+
+    /// <summary>Required with a discount: why it is given.</summary>
+    public string? DiscountReason { get; set; }
+
+    /// <summary>
+    /// A Florist's discount must be approved on the spot by a Manager or Owner, who types their own sign-in
+    /// here. Managers and Owners approve their own discounts and leave these empty.
+    /// </summary>
+    public string? ApproverUsername { get; set; }
+    public string? ApproverPassword { get; set; }
 
     /// <summary>
     /// Enterprise shops: the branch the sale is made at. Ignored for staff assigned to one branch
@@ -96,6 +123,9 @@ public class SaleReceiptDto
 
     public decimal Subtotal { get; set; }
     public decimal PointsDiscount { get; set; }
+    public decimal ManualDiscount { get; set; }
+    public string? DiscountCode { get; set; }
+    public string? DiscountApprovedBy { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal AmountPaid { get; set; }
     public decimal RemainingBalance { get; set; }

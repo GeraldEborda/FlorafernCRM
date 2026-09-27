@@ -687,6 +687,10 @@ namespace CRMFlorafern
                 $"{items}\n\n" +
                 $"Subtotal: {FloraTheme.Money(s.Subtotal)}\n" +
                 (s.Discount > 0m ? $"Points discount: -{FloraTheme.Money(s.Discount)}\n" : string.Empty) +
+                (s.ManualDiscount > 0m
+                    ? $"Discount{(string.IsNullOrEmpty(s.DiscountCode) ? "" : $" ({s.DiscountCode})")}: -{FloraTheme.Money(s.ManualDiscount)}" +
+                      $"{(string.IsNullOrEmpty(s.DiscountReason) ? "" : $" - {s.DiscountReason}")}\n"
+                    : string.Empty) +
                 $"Total: {FloraTheme.Money(s.TotalAmount)}\n" +
                 $"Paid ({s.PaymentMethod}): {FloraTheme.Money(s.AmountPaid)}\n" +
                 $"Balance: {FloraTheme.Money(s.RemainingBalance)}\n" +

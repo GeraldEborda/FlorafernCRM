@@ -4,6 +4,8 @@ using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.domain.Tenancy;
+using CRMFlorafern.infrastructure.Security;
 using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -233,7 +235,63 @@ namespace CRMFlorafern.api.Controllers
             if (pointsDiscount > subtotal)
                 return Bad("The points discount cannot be more than the order subtotal.");
 
-            decimal total = subtotal - pointsDiscount;
+            decimal afterPoints = subtotal - pointsDiscount;
+
+            // ---- manual discount (Manager/Owner approval) ----
+
+            decimal manualDiscount = 0m;
+            string? discountCode = null, discountReason = null, discountText = null;
+            User? approver = null;
+
+            if (request.DiscountValue != 0m)
+            {
+                bool percent = string.Equals(request.DiscountType, "Percent", StringComparison.OrdinalIgnoreCase);
+
+                if (!percent && !string.Equals(request.DiscountType, "Amount", StringComparison.OrdinalIgnoreCase))
+                    return Bad("Choose a discount type: Percent or Amount.");
+
+                if (request.DiscountValue < 0m)
+                    return Bad("The discount cannot be negative.");
+
+                if (percent && request.DiscountValue > 100m)
+                    return Bad("A percentage discount cannot be more than 100%.");
+
+                manualDiscount = percent
+                    ? Math.Round(afterPoints * request.DiscountValue / 100m, 2, MidpointRounding.AwayFromZero)
+                    : Math.Round(request.DiscountValue, 2, MidpointRounding.AwayFromZero);
+
+                if (manualDiscount > afterPoints)
+                    return Bad($"The discount cannot be more than the order total ({afterPoints:N2}).");
+
+                discountReason = (request.DiscountReason ?? string.Empty).Trim();
+                if (discountReason.Length == 0)
+                    return Bad("Please give a reason for the discount.");
+                if (discountReason.Length > 200)
+                    return Bad("The discount reason must be 200 characters or fewer.");
+
+                discountCode = string.IsNullOrWhiteSpace(request.DiscountCode) ? null : request.DiscountCode.Trim().ToUpperInvariant();
+                if (discountCode?.Length > 30)
+                    return Bad("The discount code must be 30 characters or fewer.");
+
+                discountText = percent
+                    ? $"{request.DiscountValue:0.##}% = ₱{manualDiscount:N2}"
+                    : $"₱{manualDiscount:N2}";
+
+                var (who, approvalError) = await ResolveDiscountApproverAsync(request, branch.BranchId);
+
+                if (approvalError != null)
+                {
+                    await _audit.LogAsync(AuditActions.DiscountApprovalFailed,
+                        $"{discountText} discount for {customer.FirstName} {customer.LastName} was not approved: {approvalError}",
+                        "Customer", customer.CustomerId);
+
+                    return StatusCode(StatusCodes.Status403Forbidden, new { message = approvalError });
+                }
+
+                approver = who;
+            }
+
+            decimal total = afterPoints - manualDiscount;
 
             // ---- payment ----
 
@@ -267,6 +325,10 @@ namespace CRMFlorafern.api.Controllers
                 RemainingBalance = remaining,
                 PaymentStatus = status,
                 PaymentMethod = method,
+                ManualDiscount = manualDiscount,
+                DiscountCode = discountCode,
+                DiscountReason = discountReason,
+                DiscountApprovedByUserId = approver?.UserId,
                 SalesDetails = details
             };
 
@@ -292,6 +354,15 @@ namespace CRMFlorafern.api.Controllers
                 $"at {branch.Name} ({status}, {method}).",
                 "Sale", transaction.SalesTransactionId);
 
+            if (approver != null)
+            {
+                await _audit.LogAsync(AuditActions.DiscountApproved,
+                    $"TXN-{transaction.SalesTransactionId:D6}: {discountText} off ₱{afterPoints:N2}" +
+                    $"{(discountCode != null ? $" (code {discountCode})" : "")}, approved by {approver.FullName} " +
+                    $"({approver.Username}, {approver.Role}). Reason: {discountReason}",
+                    "Sale", transaction.SalesTransactionId);
+            }
+
             var receipt = new SaleReceiptDto
             {
                 SalesTransactionId = transaction.SalesTransactionId,
@@ -302,6 +373,9 @@ namespace CRMFlorafern.api.Controllers
                 BranchName = branch.Name,
                 Subtotal = subtotal,
                 PointsDiscount = pointsDiscount,
+                ManualDiscount = manualDiscount,
+                DiscountCode = discountCode,
+                DiscountApprovedBy = approver?.FullName,
                 TotalAmount = total,
                 AmountPaid = paid,
                 RemainingBalance = remaining,
@@ -323,6 +397,48 @@ namespace CRMFlorafern.api.Controllers
 
         private BadRequestObjectResult Bad(string message) =>
             BadRequest(new { message });
+
+        /// <summary>
+        /// Who approves a manual discount. A Manager or Owner ringing up the sale approves it themselves.
+        /// A Florist needs a Manager or Owner of the same shop to type their username and password;
+        /// a Manager tied to one branch can only approve sales at that branch. Wrong credentials get one
+        /// generic message, so the dialog does not reveal which usernames exist.
+        /// </summary>
+        private async Task<(User? Approver, string? Error)> ResolveDiscountApproverAsync(CreateSaleRequest request, int saleBranchId)
+        {
+            int userId = HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id ? id : 0;
+            var current = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId);
+
+            if (current is { Role: UserRole.Owner or UserRole.Manager })
+                return (current, null);
+
+            string username = (request.ApproverUsername ?? string.Empty).Trim();
+
+            if (username.Length == 0 || string.IsNullOrEmpty(request.ApproverPassword))
+                return (null, "A Manager or Owner must approve this discount.");
+
+            const string invalid = "Approval failed: wrong username or password, or that account cannot approve discounts.";
+
+            // Users are not tenant-filtered, so limit to this shop explicitly.
+            var approver = await _context.Users.AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Username == username && u.TenantId == _tenant.TenantId);
+
+            if (approver == null || !approver.IsActive || approver.Role is not (UserRole.Owner or UserRole.Manager) ||
+                !PasswordHasher.Verify(request.ApproverPassword!, approver.PasswordHash, approver.PasswordSalt))
+                return (null, invalid);
+
+            if (approver.UserId == userId)
+                return (null, "You cannot approve your own discount.");
+
+            // A branch-tied Manager approves only at their own branch (only while the plan has branches).
+            bool branchTied = approver.BranchId != null &&
+                              _tenant.Tier is SubscriptionTier t && TierFeatures.Has(t, Feature.Branching);
+
+            if (branchTied && approver.BranchId != saleBranchId)
+                return (null, $"{approver.FullName} can only approve discounts at their own branch.");
+
+            return (approver, null);
+        }
 
         /// <summary>The shop's sales narrowed by the list filters (and always by the user's branch scope).</summary>
         private IQueryable<SalesTransaction> Filtered(SalesFilter f)
@@ -404,6 +520,9 @@ namespace CRMFlorafern.api.Controllers
                 RemainingBalance = s.RemainingBalance,
                 PaymentStatus = s.PaymentStatus,
                 PaymentMethod = s.PaymentMethod,
+                ManualDiscount = s.ManualDiscount,
+                DiscountCode = s.DiscountCode,
+                DiscountReason = s.DiscountReason,
                 BranchId = s.BranchId,
                 BranchName = s.Branch?.Name ?? string.Empty
             };

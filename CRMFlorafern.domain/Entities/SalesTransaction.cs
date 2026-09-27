@@ -32,6 +32,20 @@ namespace CRMFlorafern.domain.Entities
         // Payment method for this transaction (Cash, GCash, Maya, Card, etc.)
         public string PaymentMethod { get; set; } = "Cash";
 
+        // Discount = the loyalty-points redemption (above). A manual discount is kept separately:
+
+        /// <summary>Manual discount in pesos (after points), approved by a Manager or Owner. 0 = none.</summary>
+        public decimal ManualDiscount { get; set; }
+
+        /// <summary>Optional coupon / promo code the discount was given for (e.g. "VDAY15").</summary>
+        public string? DiscountCode { get; set; }
+
+        /// <summary>Why the discount was given. Required when there is a manual discount.</summary>
+        public string? DiscountReason { get; set; }
+
+        /// <summary>The Manager or Owner who approved the manual discount.</summary>
+        public int? DiscountApprovedByUserId { get; set; }
+
         public Customer? Customer { get; set; }
 
         public Branch? Branch { get; set; }

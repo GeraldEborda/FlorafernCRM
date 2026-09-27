@@ -94,6 +94,16 @@ namespace CRMFlorafern
         private readonly CheckBox chkRedeem = new();
         private readonly Label lblRedeemHint = new();
 
+        // page 4: manual discount (needs Manager/Owner approval)
+        private readonly CheckBox chkDiscount = new();
+        private readonly Panel pnlDiscount = new();
+        private readonly RadioButton rbPercent = new();
+        private readonly RadioButton rbAmount = new();
+        private readonly RoundedTextBox txtDiscountValue = new();
+        private readonly RoundedTextBox txtDiscountCode = new();
+        private readonly RoundedTextBox txtDiscountReason = new();
+        private readonly Label lblDiscountHint = new();
+
         // page 5 / done
         private readonly Panel pnlConfirm = new();
         private readonly Panel pnlReceipt = new();
@@ -124,7 +134,38 @@ namespace CRMFlorafern
 
         private int PointsToRedeem => chkRedeem.Checked && CanRedeem ? 100 : 0;
 
-        private decimal Total => Subtotal - PointsToRedeem;
+        /// <summary>What is left after redeeming points; a manual discount applies to this.</summary>
+        private decimal AfterPoints => Subtotal - PointsToRedeem;
+
+        /// <summary>The number typed for the discount (a percentage or pesos); 0 when not applying one.</summary>
+        private decimal DiscountValue =>
+            chkDiscount.Checked && TryParseMoney(txtDiscountValue.Text.Replace("%", string.Empty), out decimal v) && v > 0m ? v : 0m;
+
+        /// <summary>The manual discount in pesos, worked out the same way as the API does.</summary>
+        private decimal ManualDiscount
+        {
+            get
+            {
+                decimal v = DiscountValue;
+                if (v <= 0m)
+                    return 0m;
+
+                decimal pesos = rbPercent.Checked
+                    ? Math.Round(AfterPoints * Math.Min(v, 100m) / 100m, 2, MidpointRounding.AwayFromZero)
+                    : Math.Round(v, 2, MidpointRounding.AwayFromZero);
+
+                return Math.Min(pesos, AfterPoints);
+            }
+        }
+
+        /// <summary>Florists need a Manager or Owner to approve a discount on the spot; Managers and Owners approve their own.</summary>
+        private bool NeedsApproval => ManualDiscount > 0m && !(_session.IsOwner || _session.IsManager);
+
+        /// <summary>"10%" or "₱150.00", for the summary and the approval dialog.</summary>
+        private string DiscountLabel =>
+            rbPercent.Checked ? $"{DiscountValue:0.##}%" : FloraTheme.Money(ManualDiscount);
+
+        private decimal Total => AfterPoints - ManualDiscount;
 
         private int PointsEarned => (int)Math.Floor(Total / 100m);
 
@@ -518,38 +559,139 @@ namespace CRMFlorafern
             pageLoyalty.BackColor = Color.White;
             pageLoyalty.Visible = false;
 
+            // Compact enough to leave room for the discount section below (the page is 400px tall).
             var box = new CardPanel
             {
                 Location = new Point(0, 0),
-                Size = new Size(602, 130),
+                Size = new Size(602, 106),
                 FillColor = Color.FromArgb(247, 244, 255),
                 BorderColor = Color.FromArgb(229, 222, 252),
                 CornerColor = Color.White,
                 Radius = 10
             };
 
-            AddLoyaltyRow(box, "Current Points", lblPointsCurrent, 16);
-            AddLoyaltyRow(box, "Points Earned from This Purchase", lblPointsEarn, 52);
-            AddLoyaltyRow(box, "New Total (if not redeeming)", lblPointsNew, 88);
+            AddLoyaltyRow(box, "Current Points", lblPointsCurrent, 12);
+            AddLoyaltyRow(box, "Points Earned from This Purchase", lblPointsEarn, 44);
+            AddLoyaltyRow(box, "New Total (if not redeeming)", lblPointsNew, 76);
 
             chkRedeem.Text = "Redeem 100 points for a " + FloraTheme.Peso + "100 discount";
             chkRedeem.Font = FloraTheme.Bold(10F);
             chkRedeem.ForeColor = FloraTheme.TextDark;
             chkRedeem.AutoSize = true;
             chkRedeem.UseMnemonic = false;
-            chkRedeem.Location = new Point(4, 154);
-            chkRedeem.CheckedChanged += (_, _) => { RefreshLoyalty(); RefreshSummary(); };
+            chkRedeem.Location = new Point(4, 116);
+            chkRedeem.CheckedChanged += (_, _) => { RefreshLoyalty(); RefreshDiscount(); RefreshSummary(); };
 
             lblRedeemHint.Font = FloraTheme.Regular(9F);
             lblRedeemHint.ForeColor = FloraTheme.TextMuted;
             lblRedeemHint.AutoSize = false;
-            lblRedeemHint.Size = new Size(590, 40);
-            lblRedeemHint.Location = new Point(26, 182);
+            lblRedeemHint.Size = new Size(576, 34);
+            lblRedeemHint.Location = new Point(26, 142);
 
             pageLoyalty.Controls.Add(box);
             pageLoyalty.Controls.Add(chkRedeem);
             pageLoyalty.Controls.Add(lblRedeemHint);
+
+            BuildDiscountSection();
+
             pnlPages.Controls.Add(pageLoyalty);
+        }
+
+        /// <summary>Optional manual discount: % or pesos, an optional promo code and a required reason.</summary>
+        private void BuildDiscountSection()
+        {
+            chkDiscount.Text = "Apply a discount";
+            chkDiscount.Font = FloraTheme.Bold(10F);
+            chkDiscount.ForeColor = FloraTheme.TextDark;
+            chkDiscount.AutoSize = true;
+            chkDiscount.UseMnemonic = false;
+            chkDiscount.Location = new Point(4, 184);
+            chkDiscount.CheckedChanged += (_, _) =>
+            {
+                pnlDiscount.Visible = chkDiscount.Checked;
+                RefreshDiscount();
+                RefreshSummary();
+            };
+
+            pnlDiscount.Location = new Point(0, 212);
+            pnlDiscount.Size = new Size(602, 188);
+            pnlDiscount.BackColor = Color.White;
+            pnlDiscount.Visible = false;
+
+            // The radios live in their own panel, so they are a separate group from the payment radios.
+            rbPercent.Text = "Percent (%)";
+            rbAmount.Text = "Amount (" + FloraTheme.Peso + ")";
+            foreach (var (rb, x) in new[] { (rbPercent, 26), (rbAmount, 150) })
+            {
+                rb.Font = FloraTheme.Regular(9.5F);
+                rb.AutoSize = true;
+                rb.UseMnemonic = false;
+                rb.Location = new Point(x, 0);
+                rb.Cursor = Cursors.Hand;
+                rb.CheckedChanged += (_, _) => { RefreshDiscount(); RefreshSummary(); };
+                pnlDiscount.Controls.Add(rb);
+            }
+            rbPercent.Checked = true;
+
+            AddDiscountField("Discount", txtDiscountValue, 26, 28, 130, "e.g. 10");
+            AddDiscountField("Promo code (optional)", txtDiscountCode, 176, 28, 170, "e.g. VDAY15");
+            AddDiscountField("Reason (required)", txtDiscountReason, 26, 88, 556, "e.g. Regular customer, damaged stems, event promo");
+            txtDiscountCode.MaxLength = 30;
+            txtDiscountReason.MaxLength = 200;
+            txtDiscountValue.TextChanged += (_, _) => { RefreshDiscount(); RefreshSummary(); };
+
+            lblDiscountHint.Font = FloraTheme.Regular(9F);
+            lblDiscountHint.ForeColor = FloraTheme.TextMuted;
+            lblDiscountHint.AutoSize = false;
+            lblDiscountHint.Size = new Size(556, 36);
+            lblDiscountHint.Location = new Point(26, 148);
+            pnlDiscount.Controls.Add(lblDiscountHint);
+
+            pageLoyalty.Controls.Add(chkDiscount);
+            pageLoyalty.Controls.Add(pnlDiscount);
+        }
+
+        private void AddDiscountField(string caption, RoundedTextBox box, int x, int y, int width, string placeholder)
+        {
+            pnlDiscount.Controls.Add(new Label
+            {
+                Text = caption,
+                Font = FloraTheme.Bold(8.5F),
+                AutoSize = true,
+                UseMnemonic = false,
+                Location = new Point(x, y)
+            });
+
+            box.Location = new Point(x, y + 18);
+            box.Width = width;
+            box.PlaceholderText = placeholder;
+            pnlDiscount.Controls.Add(box);
+        }
+
+        /// <summary>Shows how much the discount takes off and whether it needs approval.</summary>
+        private void RefreshDiscount()
+        {
+            if (!chkDiscount.Checked)
+                return;
+
+            decimal v = DiscountValue;
+
+            if (v <= 0m)
+            {
+                lblDiscountHint.Text = rbPercent.Checked
+                    ? "Enter the percentage to take off."
+                    : "Enter the amount in pesos to take off.";
+                lblDiscountHint.ForeColor = FloraTheme.TextMuted;
+                return;
+            }
+
+            string approval = NeedsApproval
+                ? "A Manager or Owner will be asked to approve it when you complete the sale."
+                : "You approve this discount yourself; it is recorded in the audit log with the reason.";
+
+            lblDiscountHint.Text =
+                $"{FloraTheme.Money(ManualDiscount)} off {FloraTheme.Money(AfterPoints)}  →  new total {FloraTheme.Money(Total)}.  {approval}";
+            lblDiscountHint.ForeColor = NeedsApproval ? FloraTheme.Warning : FloraTheme.TextMuted;
         }
 
         private static void AddLoyaltyRow(Control parent, string caption, Label value, int y)
@@ -976,7 +1118,7 @@ namespace CRMFlorafern
             }
 
             if (step == 2) UpdatePaymentHint();
-            if (step == 3) RefreshLoyalty();
+            if (step == 3) { RefreshLoyalty(); RefreshDiscount(); }
             if (step == 4) BuildConfirmRows();
 
             RefreshSummary();
@@ -1032,6 +1174,25 @@ namespace CRMFlorafern
 
                         if (partial >= Subtotal)
                             return Warn("For a partial payment the amount must be less than the total. Choose \"Pay in full\" instead.");
+                    }
+                    break;
+
+                case 3:
+                    if (chkDiscount.Checked)
+                    {
+                        string text = txtDiscountValue.Text.Replace("%", string.Empty);
+
+                        if (!TryParseMoney(text, out decimal value) || value <= 0m)
+                            return Warn("Enter the discount as a number greater than zero, or untick \"Apply a discount\".");
+
+                        if (rbPercent.Checked && value > 100m)
+                            return Warn("A percentage discount cannot be more than 100%.");
+
+                        if (!rbPercent.Checked && value > AfterPoints)
+                            return Warn($"The discount cannot be more than the order total ({FloraTheme.Money(AfterPoints)}).");
+
+                        if (txtDiscountReason.Text.Trim().Length == 0)
+                            return Warn("Please give a reason for the discount. It is recorded with the approval.");
                     }
                     break;
 
@@ -1126,6 +1287,16 @@ namespace CRMFlorafern
                     "-" + FloraTheme.Money(PointsToRedeem), valueColor: FloraTheme.Primary);
             }
 
+            if (ManualDiscount > 0m)
+            {
+                string code = txtDiscountCode.Text.Trim();
+                AddRow(pnlConfirm, ref y,
+                    $"Discount ({DiscountLabel}{(code.Length > 0 ? ", " + code.ToUpperInvariant() : "")})" +
+                    (NeedsApproval ? "  – needs approval" : ""),
+                    "-" + FloraTheme.Money(ManualDiscount),
+                    valueColor: NeedsApproval ? FloraTheme.Warning : FloraTheme.Primary);
+            }
+
             AddRow(pnlConfirm, ref y, "Total", FloraTheme.Money(Total), bold: true);
 
             AddRow(pnlConfirm, ref y, "Payment method", chipMethod.SelectedValue, separatorBefore: true);
@@ -1170,13 +1341,52 @@ namespace CRMFlorafern
                     .ToList()
             };
 
+            if (ManualDiscount > 0m)
+            {
+                request.DiscountType = rbPercent.Checked ? "Percent" : "Amount";
+                request.DiscountValue = DiscountValue;
+                request.DiscountCode = txtDiscountCode.Text.Trim();
+                request.DiscountReason = txtDiscountReason.Text.Trim();
+            }
+
             btnNext.Enabled = false;
             btnBack.Enabled = false;
             UseWaitCursor = true;
 
             try
             {
-                var result = await _salesService.CreateAsync(request);
+                ApiResult<SaleReceiptDto> result;
+                string? approvalError = null;
+
+                // A Florist's discount needs a Manager/Owner sign-in; ask again (with the reason) if it is refused.
+                while (true)
+                {
+                    if (NeedsApproval)
+                    {
+                        UseWaitCursor = false;
+
+                        using var approval = new ApproveDiscountForm(
+                            _customer.FullName, DiscountLabel, ManualDiscount, request.DiscountReason ?? string.Empty, approvalError);
+
+                        if (approval.ShowDialog(this) != DialogResult.OK)
+                            return;   // cancelled: stay on the confirm step
+
+                        request.ApproverUsername = approval.Username;
+                        request.ApproverPassword = approval.Password;
+                        UseWaitCursor = true;
+                    }
+
+                    result = await _salesService.CreateAsync(request);
+
+                    // 403 from creating a sale means the approval was refused (wrong sign-in, not allowed, ...).
+                    if (!result.Success && NeedsApproval && result.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    {
+                        approvalError = result.Message;
+                        continue;
+                    }
+
+                    break;
+                }
 
                 if (!result.Success || result.Data == null)
                 {
@@ -1229,6 +1439,14 @@ namespace CRMFlorafern
 
             AddRow(pnlReceipt, ref y, "Customer", r.CustomerName);
             AddRow(pnlReceipt, ref y, "Items", r.Lines.Sum(l => l.Quantity).ToString());
+
+            if (r.ManualDiscount > 0m)
+            {
+                AddRow(pnlReceipt, ref y,
+                    $"Discount{(string.IsNullOrEmpty(r.DiscountCode) ? "" : $" ({r.DiscountCode})")}, approved by {r.DiscountApprovedBy}",
+                    "-" + FloraTheme.Money(r.ManualDiscount), valueColor: FloraTheme.Primary);
+            }
+
             AddRow(pnlReceipt, ref y, "Total", FloraTheme.Money(r.TotalAmount), bold: true);
             AddRow(pnlReceipt, ref y, "Amount paid", FloraTheme.Money(r.AmountPaid), valueColor: FloraTheme.Success);
 
@@ -1348,6 +1566,12 @@ namespace CRMFlorafern
                         "-" + FloraTheme.Money(PointsToRedeem), valueColor: FloraTheme.Primary);
                 }
 
+                if (ManualDiscount > 0m)
+                {
+                    AddRow(pnlSummaryBody, ref y, $"Discount ({DiscountLabel})",
+                        "-" + FloraTheme.Money(ManualDiscount), valueColor: FloraTheme.Primary);
+                }
+
                 AddRow(pnlSummaryBody, ref y, "Total", FloraTheme.Money(Total), bold: true, valueColor: FloraTheme.Primary);
             }
 
@@ -1411,6 +1635,10 @@ namespace CRMFlorafern
 
                 if (receipt.PointsDiscount > 0m)
                     Row("Points redemption", "-" + FloraTheme.Money(receipt.PointsDiscount), normal);
+
+                if (receipt.ManualDiscount > 0m)
+                    Row(string.IsNullOrEmpty(receipt.DiscountCode) ? "Discount" : $"Discount ({receipt.DiscountCode})",
+                        "-" + FloraTheme.Money(receipt.ManualDiscount), normal);
 
                 Row("Total", FloraTheme.Money(receipt.TotalAmount), bold);
                 Row($"Paid ({receipt.PaymentMethod})", FloraTheme.Money(receipt.AmountPaid), normal);

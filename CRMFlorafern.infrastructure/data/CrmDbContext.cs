@@ -234,6 +234,15 @@ namespace CRMFlorafern.infrastructure.data
                     .HasMaxLength(30)
                     .IsRequired();
 
+                entity.Property(x => x.ManualDiscount)
+                    .HasPrecision(18, 2);
+
+                entity.Property(x => x.DiscountCode)
+                    .HasMaxLength(30);
+
+                entity.Property(x => x.DiscountReason)
+                    .HasMaxLength(200);
+
                 // The link to Customer is configured once, on Customer (HasMany SalesTransactions).
                 // Configuring it here as well with .WithMany() made EF treat it as a second relationship
                 // and add an unused shadow column, CustomerId1.

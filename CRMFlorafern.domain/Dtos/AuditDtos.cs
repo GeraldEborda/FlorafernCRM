@@ -8,6 +8,8 @@ public static class AuditActions
     public const string Login = "Login";
     public const string LoginFailed = "LoginFailed";
     public const string SaleCreated = "SaleCreated";
+    public const string DiscountApproved = "DiscountApproved";
+    public const string DiscountApprovalFailed = "DiscountApprovalFailed";
     public const string CustomerCreated = "CustomerCreated";
     public const string CustomerUpdated = "CustomerUpdated";
     public const string CustomerStatusChanged = "CustomerStatusChanged";
@@ -24,7 +26,7 @@ public static class AuditActions
 
     public static readonly string[] All =
     {
-        Login, LoginFailed, SaleCreated, CustomerCreated, CustomerUpdated, CustomerStatusChanged, CustomerDeleted,
+        Login, LoginFailed, SaleCreated, DiscountApproved, DiscountApprovalFailed, CustomerCreated, CustomerUpdated, CustomerStatusChanged, CustomerDeleted,
         StaffCreated, StaffUpdated, StaffStatusChanged, PasswordReset,
         ShopCreated, ShopUpdated, ShopStatusChanged, PlanChanged, SubscriptionCancelled
     };
@@ -35,6 +37,8 @@ public static class AuditActions
         Login => "Signed in",
         LoginFailed => "Sign-in failed",
         SaleCreated => "Sale recorded",
+        DiscountApproved => "Discount approved",
+        DiscountApprovalFailed => "Discount approval failed",
         CustomerCreated => "Customer added",
         CustomerUpdated => "Customer edited",
         CustomerStatusChanged => "Customer (de)activated",
