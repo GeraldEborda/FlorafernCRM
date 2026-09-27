@@ -185,19 +185,13 @@ public class BusinessIntelligenceController : ControllerBase
         // customer segments
         // ---------------------------------------------------------
 
-        var segmentInfo = new (string Name, string Description)[]
-        {
-            (Champions, "Bought in the last 45 days and 5 or more times"),
-            (Loyal, "Bought in the last 90 days, 3 or more times"),
-            (Promising, "Bought in the last 90 days, only 1-2 times so far"),
-            (AtRisk, "Quiet for 91-180 days, but had bought 2 or more times"),
-            (NeedsAttention, "Bought only once, 91-180 days ago"),
-            (Lost, "No purchase for more than 180 days")
-        };
+        // RFM scores from these same sales (recency, 12-month frequency, 12-month spend ranked in the shop).
+        var rfm = CustomerSegments.Classify(sales.Select(s => (s.CustomerId, s.Date, s.Total)), now);
+        string SegmentOf(CustStat s) => rfm[s.CustomerId].Segment;
 
         decimal allRevenue = stats.Sum(s => s.Monetary);
 
-        var segments = segmentInfo
+        var segments = CustomerSegments.Descriptions
             .Select(info =>
             {
                 var members = stats.Where(s => SegmentOf(s) == info.Name).ToList();
@@ -293,7 +287,7 @@ public class BusinessIntelligenceController : ControllerBase
                 Basis =
                     $"{atRisk.Count} customers bought {atRisk.Average(s => s.Frequency):0.#} times on average and " +
                     $"normally return about every {atRisk.Average(s => s.AvgGapDays):0} days, but none has bought for " +
-                    $"91-180 days (currently {atRisk.Average(s => s.RecencyDays):0} days on average). " +
+                    $"over 90 days (currently {atRisk.Average(s => s.RecencyDays):0} days on average). " +
                     $"Together they spent {Peso(atRisk.Sum(s => s.Monetary))} with the shop.",
                 Recommendation =
                     "Send a personal win-back message with a small offer (for example 10% off or a free vase) " +
@@ -550,7 +544,6 @@ public class BusinessIntelligenceController : ControllerBase
     // helpers
     // =============================================================
 
-    private static string SegmentOf(CustStat s) => CustomerSegments.Of(s.RecencyDays, s.Frequency);
 
     private static string NormalizeMethod(string? method)
     {

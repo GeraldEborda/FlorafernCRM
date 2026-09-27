@@ -28,12 +28,12 @@ public class CampaignsController : ControllerBase
     {
         (AllAudience, "All customers", "Every active customer who agreed to receive marketing."),
         (BirthdayAudience, "Birthdays this month", "Customers with a birthday saved for this month."),
-        (CustomerSegments.Champions, "Champions", "Bought in the last 45 days and 5 or more times."),
-        (CustomerSegments.Loyal, "Loyal", "Bought in the last 90 days and 3 or more times."),
-        (CustomerSegments.Promising, "New & Promising", "Bought in the last 90 days, only once or twice."),
-        (CustomerSegments.AtRisk, "At Risk", "Quiet for 91-180 days, but had bought 2 or more times."),
-        (CustomerSegments.NeedsAttention, "Needs Attention", "Quiet for 91-180 days after a single purchase."),
-        (CustomerSegments.Lost, "Lost", "No purchase in more than 180 days.")
+        (CustomerSegments.Champions, "Champions", CustomerSegments.DescriptionOf(CustomerSegments.Champions) + "."),
+        (CustomerSegments.Loyal, "Loyal", CustomerSegments.DescriptionOf(CustomerSegments.Loyal) + "."),
+        (CustomerSegments.Promising, "New & Promising", CustomerSegments.DescriptionOf(CustomerSegments.Promising) + "."),
+        (CustomerSegments.AtRisk, "At Risk", CustomerSegments.DescriptionOf(CustomerSegments.AtRisk) + "."),
+        (CustomerSegments.NeedsAttention, "Needs Attention", CustomerSegments.DescriptionOf(CustomerSegments.NeedsAttention) + "."),
+        (CustomerSegments.Lost, "Lost", CustomerSegments.DescriptionOf(CustomerSegments.Lost) + ".")
     };
 
     private readonly CrmDbContext _db;
