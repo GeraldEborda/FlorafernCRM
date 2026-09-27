@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -28,23 +30,28 @@ namespace CRMFlorafern.Services
                 new MediaTypeWithQualityHeaderValue("application/json"));
         }
 
-        public async Task<LoginResponse?> LoginAsync(
+        /// <summary>
+        /// Signs in. On failure Message says why: wrong username/password, the shop is deactivated,
+        /// its subscription has expired, or the API cannot be reached.
+        /// </summary>
+        public async Task<ApiResult<LoginResponse>> LoginAsync(
             string username,
             string password)
         {
-            var response = await _http.PostAsJsonAsync(
-                "api/auth/login",
-                new
-                {
-                    username,
-                    password
-                });
+            var result = await ApiCall.SendAsync<LoginResponse>(
+                () => _http.PostAsJsonAsync(
+                    "api/auth/login",
+                    new
+                    {
+                        username,
+                        password
+                    }));
 
-            if (!response.IsSuccessStatusCode)
-                return null;
+            // For sign-in, 401 means wrong credentials, not an expired session.
+            if (result.StatusCode == HttpStatusCode.Unauthorized)
+                result.Message = "Invalid username or password.";
 
-            return await response.Content
-                .ReadFromJsonAsync<LoginResponse>();
+            return result;
         }
 
         public void SetToken(string token)
@@ -74,5 +81,22 @@ namespace CRMFlorafern.Services
         public string Role { get; set; } = string.Empty;
 
         public string Token { get; set; } = string.Empty;
+
+        // The user's shop - null/empty for the SuperAdmin.
+        public int? TenantId { get; set; }
+
+        public string? TenantName { get; set; }
+
+        /// <summary>"Micro", "Small" or "Enterprise".</summary>
+        public string? Tier { get; set; }
+
+        public int? BranchId { get; set; }
+
+        public string? BranchName { get; set; }
+
+        public bool IsBranchRestricted { get; set; }
+
+        /// <summary>Feature names the shop's plan includes, e.g. "BusinessIntelligence".</summary>
+        public List<string> Features { get; set; } = new();
     }
 }

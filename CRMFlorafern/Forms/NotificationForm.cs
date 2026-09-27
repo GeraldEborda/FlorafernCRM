@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -88,7 +89,7 @@ namespace CRMFlorafern
             btnMarkAll.Click += BtnMarkAll_Click;
 
             btnSendPending.Text = "Send Reminder";
-            btnSendPending.Icon = IconKind.Bell;
+            btnSendPending.Icon = _session.Has(Feature.Actions) ? IconKind.Bell : IconKind.Lock;
             btnSendPending.Size = new Size(160, 40);
             btnSendPending.Margin = new Padding(0);
             FloraTheme.StylePrimary(btnSendPending);
@@ -312,6 +313,9 @@ namespace CRMFlorafern
 
         private async void BtnSendPending_Click(object? sender, EventArgs e)
         {
+            if (!PlanGate.Allow(this, _session, Feature.Actions, "Sending reminders"))
+                return;
+
             int pending = _all.Count(n =>
                 n.Status == "pending" && (n.Type == "Birthday" || n.Type == "Anniversary"));
 

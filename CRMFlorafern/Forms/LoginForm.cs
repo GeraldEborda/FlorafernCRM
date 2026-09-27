@@ -1,9 +1,10 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Net.Http;
+using System.Net;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -203,13 +204,18 @@ namespace CRMFlorafern.Forms
 
             try
             {
-                LoginResponse? result = await _api.LoginAsync(username, password);
+                var login = await _api.LoginAsync(username, password);
 
-                if (result is null)
+                // Wrong password, shop deactivated, subscription expired, or API not running.
+                if (!login.Success || login.Data is not LoginResponse result)
                 {
-                    ShowError("Invalid username or password.");
-                    txtPassword.Clear();
-                    txtPassword.Focus();
+                    ShowError(login.Message);
+
+                    if (login.StatusCode == HttpStatusCode.Unauthorized)
+                    {
+                        txtPassword.Clear();
+                        txtPassword.Focus();
+                    }
                     return;
                 }
 
@@ -221,16 +227,17 @@ namespace CRMFlorafern.Forms
                     FullName = result.FullName,
                     Username = result.Username,
                     Role = result.Role,
-                    Token = result.Token
+                    Token = result.Token,
+                    TenantId = result.TenantId,
+                    TenantName = result.TenantName ?? string.Empty,
+                    Tier = Enum.TryParse(result.Tier, out SubscriptionTier tier) ? tier : null,
+                    BranchId = result.BranchId,
+                    BranchName = result.BranchName ?? string.Empty,
+                    IsBranchRestricted = result.IsBranchRestricted,
+                    Features = SessionContext.ParseFeatures(result.Features)
                 };
 
                 DialogResult = DialogResult.OK;
-            }
-            catch (HttpRequestException ex)
-            {
-                ShowError(
-                    "Cannot reach the Florafern API. Please make sure it is running.\n" +
-                    ex.Message);
             }
             catch (Exception ex)
             {

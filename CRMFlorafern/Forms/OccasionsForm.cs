@@ -1,5 +1,6 @@
 ﻿using CRMFlorafern.Components;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Forms;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
@@ -524,6 +525,13 @@ namespace CRMFlorafern
                                 g, rect, "Reminder sent",
                                 FloraTheme.NeutralSoft, FloraTheme.NeutralText, _fAction);
                         }
+                        else if (!_session.Has(Feature.Actions))
+                        {
+                            // Micro plan: sending reminders is not included (clicking explains why).
+                            FloraTheme.DrawPill(
+                                g, rect, "Upgrade to send",
+                                FloraTheme.NeutralSoft, FloraTheme.NeutralText, _fAction);
+                        }
                         else
                         {
                             FloraTheme.DrawPill(
@@ -569,6 +577,9 @@ namespace CRMFlorafern
             var rect = ActionRect(grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false).Size);
 
             if (!rect.Contains(e.Location))
+                return;
+
+            if (!PlanGate.Allow(this, _session, Feature.Actions, "Sending reminders"))
                 return;
 
             using var dialog = new SendReminderForm(_service, occasion);

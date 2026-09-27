@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
+using CRMFlorafern.domain.Enums;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -110,7 +111,9 @@ namespace CRMFlorafern.Forms
             _api = api ?? throw new ArgumentNullException(nameof(api));
             _session = session ?? throw new ArgumentNullException(nameof(session));
 
-            Text = $"Florafern CRM \u2014 {_session.FullName} ({_session.Role})";
+            Text = _session.IsSuperAdmin
+                ? $"Florafern CRM \u2014 {_session.FullName} (Super Admin)"
+                : $"Florafern CRM \u2014 {ShopLabel()} \u2014 {_session.FullName} ({_session.Role})";
             Icon = Branding.AppIcon;
 
             StartPosition = FormStartPosition.CenterScreen;
@@ -183,7 +186,10 @@ namespace CRMFlorafern.Forms
 
             var lblBrandSub = new Label
             {
-                Text = "CRM",
+                // The signed-in shop, so users of several shops can tell them apart.
+                Text = _session.IsSuperAdmin || string.IsNullOrEmpty(_session.TenantName)
+                    ? "CRM"
+                    : $"CRM  ·  {ShopLabel()}",
                 Font = FloraTheme.Regular(8F),
                 ForeColor = FloraTheme.TextMuted,
                 AutoSize = true,
@@ -254,6 +260,20 @@ namespace CRMFlorafern.Forms
             pnlUser.Controls.Add(avatar);
             pnlUser.Controls.Add(lblUserName);
             pnlUser.Controls.Add(pill);
+
+            // The shop's plan, next to the role.
+            if (_session.Tier is SubscriptionTier tier)
+            {
+                var tierPill = new PillLabel
+                {
+                    Location = new Point(pill.Right + 6, 33),
+                    Height = 20
+                };
+
+                (Color tierFill, Color tierFore) = TierColors(tier);
+                tierPill.SetPill(tier.ToString(), tierFill, tierFore);
+                pnlUser.Controls.Add(tierPill);
+            }
 
             pnlHeader.Controls.Add(pnlUser);
         }
@@ -368,7 +388,10 @@ namespace CRMFlorafern.Forms
             var btn = new NavButton(label, icon)
             {
                 Size = new Size(190, 36),
-                Margin = new Padding(0, 1, 0, 1)
+                Margin = new Padding(0, 1, 0, 1),
+
+                // Shown with a lock when the shop's plan does not include it; clicking explains the upgrade.
+                Locked = _session.IsModuleLocked(label)
             };
 
             btn.Click += (_, _) =>
@@ -426,6 +449,11 @@ namespace CRMFlorafern.Forms
 
                 switch (label)
                 {
+                    // Not in the shop's plan: explain instead of opening a screen the API would refuse.
+                    case var _ when _session.IsModuleLocked(label):
+                        module = CreateLockedForm(label);
+                        break;
+
                     case "Dashboard":
                     case "Platform Dashboard":
                         {
@@ -523,7 +551,17 @@ namespace CRMFlorafern.Forms
             }
         }
 
-        private Form CreatePlaceholderForm(string title)
+        /// <summary>Shown instead of a module the shop's plan does not include.</summary>
+        private Form CreateLockedForm(string label)
+        {
+            var feature = SessionContext.FeatureForModule(label)!.Value;
+
+            return CreatePlaceholderForm(label,
+                $"{label} is not included in your plan\r\n\r\n" +
+                PlanGate.UpgradeMessage(_session, feature, label).Replace("\n", "\r\n"));
+        }
+
+        private Form CreatePlaceholderForm(string title, string? message = null)
         {
             var form = new Form
             {
@@ -567,7 +605,7 @@ namespace CRMFlorafern.Forms
 
             card.Controls.Add(new Label
             {
-                Text =
+                Text = message ??
                     $"{title}\r\n\r\n" +
                     "This module is part of the Florafern CRM workflow.\r\n" +
                     "The interface and functionality will be implemented next.",
@@ -631,6 +669,19 @@ namespace CRMFlorafern.Forms
 
             return (first + last).ToUpperInvariant();
         }
+
+        /// <summary>"Petal &amp; Stem", or "Florafern Flowers · Lanang Branch" for shops with branches.</summary>
+        private string ShopLabel() =>
+            _session.Has(Feature.Branching) && !string.IsNullOrEmpty(_session.BranchName)
+                ? $"{_session.TenantName} · {_session.BranchName}"
+                : _session.TenantName;
+
+        private static (Color Fill, Color Fore) TierColors(SubscriptionTier tier) => tier switch
+        {
+            SubscriptionTier.Enterprise => (Color.FromArgb(254, 243, 199), Color.FromArgb(146, 64, 14)),
+            SubscriptionTier.Small => (Color.FromArgb(219, 234, 254), Color.FromArgb(29, 78, 216)),
+            _ => (FloraTheme.NeutralSoft, FloraTheme.NeutralText)
+        };
 
         private static string RoleLabel(string role) =>
             role == "SuperAdmin" ? "Super Admin" : role;

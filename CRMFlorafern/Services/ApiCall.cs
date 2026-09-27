@@ -12,6 +12,9 @@ namespace CRMFlorafern.Services
     {
         public bool Success { get; set; }
         public string Message { get; set; } = string.Empty;
+
+        /// <summary>The HTTP status of a failed call; null when the API could not be reached.</summary>
+        public HttpStatusCode? StatusCode { get; set; }
     }
 
     public class ApiResult<T> : ApiResult
@@ -37,7 +40,8 @@ namespace CRMFlorafern.Services
                     return new ApiResult<T>
                     {
                         Success = false,
-                        Message = await ReadErrorAsync(response)
+                        Message = await ReadErrorAsync(response),
+                        StatusCode = response.StatusCode
                     };
                 }
 
@@ -82,9 +86,8 @@ namespace CRMFlorafern.Services
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 return "Your session has expired. Please sign in again.";
 
-            if (response.StatusCode == HttpStatusCode.Forbidden)
-                return "Your account does not have permission to do that.";
-
+            // 403 bodies explain themselves ("…is not included in your plan", "subscription has expired"),
+            // so they fall through to the message below; the generic text is only a fallback.
             string body = await response.Content.ReadAsStringAsync();
 
             if (!string.IsNullOrWhiteSpace(body))
@@ -136,6 +139,9 @@ namespace CRMFlorafern.Services
                     // fall through to the generic message
                 }
             }
+
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+                return "Your account does not have permission to do that.";
 
             return $"The server returned {(int)response.StatusCode} {response.ReasonPhrase}.";
         }

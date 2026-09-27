@@ -8,7 +8,7 @@ namespace CRMFlorafern.Theme
 {
     public enum IconKind
     {
-        Home, Users, UserPlus, Receipt, Calendar, Star, Megaphone, Card, Bell, Chart, Trend, Clipboard, File, Gear, SignOut, Store, Plus, Search, CheckCircle, Cake, Heart
+        Home, Users, UserPlus, Receipt, Calendar, Star, Megaphone, Card, Bell, Chart, Trend, Clipboard, File, Gear, SignOut, Store, Plus, Search, CheckCircle, Cake, Heart, Lock
     }
 
     /// <summary>
@@ -45,6 +45,7 @@ namespace CRMFlorafern.Theme
             [IconKind.CheckCircle] = "E 3 3 18 18; L 8 12 11 15 16 9",
             [IconKind.Cake] = "L 4 21 20 21; L 5 21 5 14 19 14 19 21; L 5 17.5 8.5 15.5 12 17.5 15.5 15.5 19 17.5; L 12 14 12 9.5; E 10.9 4.6 2.2 3.4",
             [IconKind.Heart] = "L 12.0 7.9 12.1 7.3 12.7 5.9 14.1 4.3 16.3 3.4 18.9 3.6 21.1 5.0 22.4 7.3 22.4 9.9 21.1 12.5 18.9 14.8 16.3 17.0 14.1 19.0 12.7 20.8 12.1 22.0 12.0 22.4 11.9 22.0 11.3 20.8 9.9 19.0 7.7 17.0 5.1 14.8 2.9 12.5 1.6 9.9 1.6 7.3 2.9 5.0 5.1 3.6 7.7 3.4 9.9 4.3 11.3 5.9 11.9 7.3 12.0 7.9",
+            [IconKind.Lock] = "L 5 11 19 11 19 21 5 21 5 11; A 8 4 8 10 180 180; L 8 9 8 11; L 16 9 16 11; L 12 15 12 17",
         };
 
         private readonly record struct Prim(char Kind, float[] V);
