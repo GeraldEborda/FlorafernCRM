@@ -4,9 +4,11 @@ using System.Text;
 
 namespace CRMFlorafern.domain.Entities;
 
-public class CustomerPreference
+public class CustomerPreference : ITenantOwned
 {
     public int CustomerPreferenceId { get; set; }
+
+    public int TenantId { get; set; }
 
     public int CustomerId { get; set; }
 

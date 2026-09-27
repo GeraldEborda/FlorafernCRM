@@ -2,9 +2,11 @@ using System;
 
 namespace CRMFlorafern.domain.Entities
 {
-    public class CustomerOccasion
+    public class CustomerOccasion : ITenantOwned
     {
         public int CustomerOccasionId { get; set; }
+
+        public int TenantId { get; set; }
         public int CustomerId { get; set; }
         public string OccasionType { get; set; } = string.Empty; // Birthday, Anniversary, Other
         public string? PersonAssociated { get; set; }

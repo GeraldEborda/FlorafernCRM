@@ -7,9 +7,14 @@ namespace CRMFlorafern.domain.Entities
     /// Kept as history so Credit & Balances can show "Adjustment History" per customer.
     /// Place in: CRMFlorafern.domain/Entities/CreditPayment.cs
     /// </summary>
-    public class CreditPayment
+    public class CreditPayment : ITenantOwned
     {
         public int CreditPaymentId { get; set; }
+
+        public int TenantId { get; set; }
+
+        /// <summary>The branch where the payment was received.</summary>
+        public int BranchId { get; set; }
 
         public int CustomerId { get; set; }
 
@@ -29,5 +34,7 @@ namespace CRMFlorafern.domain.Entities
         public int? RecordedByUserId { get; set; }
 
         public Customer? Customer { get; set; }
+
+        public Branch? Branch { get; set; }
     }
 }

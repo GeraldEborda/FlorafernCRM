@@ -7,9 +7,11 @@ namespace CRMFlorafern.domain.Entities
     /// and walk-ins / callers who are not yet customers (CustomerId null, contact info kept as text).
     /// Place in: CRMFlorafern.domain/Entities/CustomerFeedback.cs
     /// </summary>
-    public class CustomerFeedback
+    public class CustomerFeedback : ITenantOwned
     {
         public int FeedbackId { get; set; }
+
+        public int TenantId { get; set; }
 
         /// <summary>Inquiry, Complaint, or Feedback.</summary>
         public string Type { get; set; } = "Inquiry";

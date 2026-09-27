@@ -22,6 +22,15 @@ public class User
 
     public UserRole Role { get; set; } = UserRole.Florist; // default value
 
+    /// <summary>The shop this user works for. Null only for the SuperAdmin, who belongs to no shop.</summary>
+    public int? TenantId { get; set; }
+
+    /// <summary>The branch this user is assigned to. Null = all branches of the shop (e.g. the Owner).</summary>
+    public int? BranchId { get; set; }
+
+    public Tenant? Tenant { get; set; }
+    public Branch? Branch { get; set; }
+
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }

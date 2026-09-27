@@ -4,9 +4,14 @@ using System.Text;
 
 namespace CRMFlorafern.domain.Entities
 {
-    public class SalesTransaction
+    public class SalesTransaction : ITenantOwned
     {
         public int SalesTransactionId { get; set; }
+
+        public int TenantId { get; set; }
+
+        /// <summary>The branch the sale was made at (the tenant's main branch unless it is Enterprise).</summary>
+        public int BranchId { get; set; }
 
         public int CustomerId { get; set; }
 
@@ -28,6 +33,8 @@ namespace CRMFlorafern.domain.Entities
         public string PaymentMethod { get; set; } = "Cash";
 
         public Customer? Customer { get; set; }
+
+        public Branch? Branch { get; set; }
 
         public ICollection<SalesDetail> SalesDetails { get; set; }
             = new List<SalesDetail>();

@@ -7,9 +7,11 @@ namespace CRMFlorafern.domain.Entities
     /// an overdue balance, or a system message. Reminders that were sent are kept here as history.
     /// Place in: CRMFlorafern.domain/Entities/Notification.cs
     /// </summary>
-    public class Notification
+    public class Notification : ITenantOwned
     {
         public int NotificationId { get; set; }
+
+        public int TenantId { get; set; }
 
         /// <summary>Birthday, Anniversary, Balance, Loyalty or System.</summary>
         public string Type { get; set; } = "System";

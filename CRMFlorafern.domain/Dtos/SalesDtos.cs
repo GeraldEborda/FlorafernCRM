@@ -33,6 +33,8 @@ public class SaleListItemDto
     public decimal RemainingBalance { get; set; }
     public string PaymentStatus { get; set; } = string.Empty;
     public string PaymentMethod { get; set; } = string.Empty;
+    public int BranchId { get; set; }
+    public string BranchName { get; set; } = string.Empty;
 
     [JsonIgnore]
     public string Reference => $"TXN-{SalesTransactionId:D6}";
@@ -71,6 +73,7 @@ public class SaleReceiptDto
     public string CustomerName { get; set; } = string.Empty;
     public string PaymentMethod { get; set; } = string.Empty;
     public string PaymentStatus { get; set; } = string.Empty;
+    public string BranchName { get; set; } = string.Empty;
 
     public decimal Subtotal { get; set; }
     public decimal PointsDiscount { get; set; }

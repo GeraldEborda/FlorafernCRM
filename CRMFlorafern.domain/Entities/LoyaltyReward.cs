@@ -7,9 +7,11 @@ namespace CRMFlorafern.domain.Entities
     /// ClaimedCount is incremented when staff mark a reward as given to a customer.
     /// Place in: CRMFlorafern.domain/Entities/LoyaltyReward.cs
     /// </summary>
-    public class LoyaltyReward
+    public class LoyaltyReward : ITenantOwned
     {
         public int LoyaltyRewardId { get; set; }
+
+        public int TenantId { get; set; }
 
         public string Name { get; set; } = string.Empty;
 

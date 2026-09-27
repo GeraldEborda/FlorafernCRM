@@ -3,9 +3,11 @@ using System.Collections.Generic;
 
 namespace CRMFlorafern.domain.Entities;
 
-public class Customer
+public class Customer : ITenantOwned
 {
     public int CustomerId { get; set; }
+
+    public int TenantId { get; set; }
 
     public string FirstName { get; set; } = string.Empty;
 
