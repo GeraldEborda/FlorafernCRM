@@ -1,4 +1,6 @@
-﻿using CRMFlorafern.api.Contracts.Auth;
+﻿using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Contracts.Auth;
+using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -15,8 +17,13 @@ namespace CRMFlorafern.api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public AuthController(CrmDbContext db) => _db = db;
+    public AuthController(CrmDbContext db, AuditLogger audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     [HttpPost("login")]
     public async Task<ActionResult<LoginResponse>> Login([FromBody] LoginRequest req)
@@ -28,10 +35,17 @@ public class AuthController : ControllerBase
             .FirstOrDefaultAsync(u => u.Username == req.Username);
 
         if (user is null || !user.IsActive)
+        {
+            await _audit.LogSignInAsync(AuditActions.LoginFailed, user, req.Username,
+                user is null ? "Unknown username." : "Account is deactivated.");
             return Unauthorized(new { message = "Invalid credentials." });
+        }
 
         if (!PasswordHasher.Verify(req.Password, user.PasswordHash, user.PasswordSalt))
+        {
+            await _audit.LogSignInAsync(AuditActions.LoginFailed, user, req.Username, "Wrong password.");
             return Unauthorized(new { message = "Invalid credentials." });
+        }
 
         // Correct password, but the shop is deactivated or its subscription has expired.
         var access = await ShopAccess.LoadAsync(_db, user.UserId);
@@ -39,12 +53,18 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "Invalid credentials." });
 
         if (access.DenialReason is string reason)
+        {
+            await _audit.LogSignInAsync(AuditActions.LoginFailed, user, req.Username, reason);
             return StatusCode(StatusCodes.Status403Forbidden, new { message = reason });
+        }
 
         user.LastLoginAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
         var token = SessionStore.Create(user.UserId);
+
+        await _audit.LogSignInAsync(AuditActions.Login, user, req.Username,
+            access.IsSuperAdmin ? "Signed in as Super Admin." : $"Signed in to {access.TenantName}.");
 
         return Ok(BuildResponse(user, access, token));
     }

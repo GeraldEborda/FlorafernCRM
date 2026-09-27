@@ -1,3 +1,4 @@
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
@@ -25,11 +26,13 @@ public class UsersController : ControllerBase
 
     private readonly CrmDbContext _db;
     private readonly ITenantContext _tenant;
+    private readonly AuditLogger _audit;
 
-    public UsersController(CrmDbContext db, ITenantContext tenant)
+    public UsersController(CrmDbContext db, ITenantContext tenant, AuditLogger audit)
     {
         _db = db;
         _tenant = tenant;
+        _audit = audit;
     }
 
     private int TenantId => _tenant.TenantId!.Value;
@@ -107,6 +110,10 @@ public class UsersController : ControllerBase
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
 
+        await _audit.LogAsync(AuditActions.StaffCreated,
+            $"Created {role} account \"{user.Username}\" for {user.FullName}{(branch != null ? $" at {branch.Name}" : "")}.",
+            "User", user.UserId);
+
         user.Branch = branch;
         return CreatedAtAction(nameof(GetStaff), null, ToDto(user));
     }
@@ -152,7 +159,12 @@ public class UsersController : ControllerBase
         }
 
         await _db.SaveChangesAsync();
-        return Ok(ToDto(user));
+
+        var dto = ToDto(user);
+        await _audit.LogAsync(AuditActions.StaffUpdated,
+            $"Edited {user.FullName} ({user.Username}): {dto.Role}, {dto.BranchName}.", "User", user.UserId);
+
+        return Ok(dto);
     }
 
     // =============================================================
@@ -173,6 +185,9 @@ public class UsersController : ControllerBase
         // Takes effect on the user's next request: SessionAuth rejects inactive accounts.
         user.IsActive = request.IsActive;
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.StaffStatusChanged,
+            $"{(request.IsActive ? "Activated" : "Deactivated")} {user.FullName} ({user.Username}).", "User", user.UserId);
 
         return Ok(ToDto(user));
     }
@@ -200,6 +215,9 @@ public class UsersController : ControllerBase
         user.PasswordSalt = salt;
 
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.PasswordReset,
+            $"Reset the password of {user.FullName} ({user.Username}).", "User", user.UserId);
         return NoContent();
     }
 

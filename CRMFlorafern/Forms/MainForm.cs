@@ -53,6 +53,7 @@ namespace CRMFlorafern.Forms
             (null, "Shops", IconKind.Store),
             (null, "Subscriptions", IconKind.Card),
             (null, "Platform BI", IconKind.Trend),
+            (null, "Audit Logs", IconKind.Clipboard),
             (null, "Terms & Conditions", IconKind.File),
             (null, "Settings", IconKind.Gear)
         };
@@ -650,6 +651,10 @@ namespace CRMFlorafern.Forms
 
                     case "Marketing Campaigns":
                         module = new CampaignsForm(_api);
+                        break;
+
+                    case "Audit Logs":
+                        module = new AuditLogsForm(_api, _session);
                         break;
 
                     default:

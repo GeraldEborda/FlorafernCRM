@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
@@ -21,10 +22,12 @@ namespace CRMFlorafern.api.Controllers;
 public partial class AdminController : ControllerBase
 {
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public AdminController(CrmDbContext db)
+    public AdminController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     // =============================================================
@@ -142,6 +145,10 @@ public partial class AdminController : ControllerBase
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
 
+        await _audit.LogAsync(AuditActions.ShopCreated,
+            $"Created {tenant.Name} ({tenant.Slug}) on the {tenant.Tier} plan at ₱{request.MonthlyFee:N2}/month; owner sign-in \"{username}\".",
+            "Shop", tenant.TenantId, tenant.TenantId);
+
         return CreatedAtAction(nameof(GetTenants), null, new TenantListItemDto
         {
             TenantId = tenant.TenantId,
@@ -175,6 +182,8 @@ public partial class AdminController : ControllerBase
         tenant.Address = (request.Address ?? string.Empty).Trim();
 
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.ShopUpdated, $"Edited the details of {tenant.Name}.", "Shop", id, id);
         return NoContent();
     }
 
@@ -188,6 +197,9 @@ public partial class AdminController : ControllerBase
 
         tenant.IsActive = request.IsActive;
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.ShopStatusChanged,
+            $"{(request.IsActive ? "Activated" : "Deactivated")} {tenant.Name}.", "Shop", id, id);
         return NoContent();
     }
 
@@ -233,6 +245,7 @@ public partial class AdminController : ControllerBase
             .Where(s => s.TenantId == id && s.Status == "Active")
             .ToListAsync();
 
+        var previousTier = tenant.Tier;
         string change = request.Tier == tenant.Tier ? "Renewed" : $"Changed to {request.Tier}";
 
         foreach (var s in active)
@@ -260,6 +273,13 @@ public partial class AdminController : ControllerBase
 
         await _db.SaveChangesAsync();
 
+        string ends = request.EndDate is DateTime e ? $"until {e.ToLocalTime():MMM d, yyyy}" : "with no end date";
+        await _audit.LogAsync(AuditActions.PlanChanged,
+            previousTier == request.Tier
+                ? $"Renewed {tenant.Name} on {request.Tier} at ₱{request.MonthlyFee:N2}/month {ends}."
+                : $"Changed {tenant.Name} from {previousTier} to {request.Tier} at ₱{request.MonthlyFee:N2}/month {ends}.",
+            "Subscription", subscription.SubscriptionId, id);
+
         subscription.Tenant = tenant;
         return Ok(MapSubscription(subscription));
     }
@@ -282,6 +302,10 @@ public partial class AdminController : ControllerBase
         subscription.EndDate = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.SubscriptionCancelled,
+            $"Cancelled {subscription.Tenant?.Name}'s {subscription.Tier} subscription.",
+            "Subscription", subscription.SubscriptionId, subscription.TenantId);
         return Ok(MapSubscription(subscription));
     }
 

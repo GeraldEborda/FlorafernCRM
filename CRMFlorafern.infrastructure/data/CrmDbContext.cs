@@ -36,6 +36,7 @@ namespace CRMFlorafern.infrastructure.data
         public DbSet<CustomerFeedback> CustomerFeedbacks => Set<CustomerFeedback>();
         public DbSet<MarketingCampaign> MarketingCampaigns => Set<MarketingCampaign>();
         public DbSet<CampaignRecipient> CampaignRecipients => Set<CampaignRecipient>();
+        public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
 
 
@@ -360,6 +361,26 @@ namespace CRMFlorafern.infrastructure.data
                     .WithMany()
                     .HasForeignKey(x => x.CustomerId)
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // AUDIT LOG (not tenant-filtered: TenantId is null for platform-wide entries)
+            builder.Entity<AuditLog>(entity =>
+            {
+                entity.HasKey(x => x.AuditLogId);
+
+                entity.Property(x => x.UserName).HasMaxLength(150).IsRequired();
+                entity.Property(x => x.Role).HasMaxLength(20).IsRequired();
+                entity.Property(x => x.Action).HasMaxLength(50).IsRequired();
+                entity.Property(x => x.EntityType).HasMaxLength(50);
+                entity.Property(x => x.Details).HasMaxLength(500).IsRequired();
+
+                entity.HasOne<Tenant>()
+                    .WithMany()
+                    .HasForeignKey(x => x.TenantId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(x => new { x.TenantId, x.CreatedAt });
+                entity.HasIndex(x => x.CreatedAt);
             });
 
             // MULTI-TENANCY: every shop-owned table gets a TenantId foreign key and a filter,

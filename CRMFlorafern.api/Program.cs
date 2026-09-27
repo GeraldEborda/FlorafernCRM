@@ -1,3 +1,4 @@
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,10 @@ builder.Services.AddOpenApi();
 
 // Which shop the current request is for. Filled in by SessionAuth; read by CrmDbContext's filters.
 builder.Services.AddScoped<ITenantContext, TenantContext>();
+
+// Records who did what (Audit Logs screen).
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<AuditLogger>();
 
 builder.Services.AddDbContext<CrmDbContext>(options =>
     options.UseSqlServer(

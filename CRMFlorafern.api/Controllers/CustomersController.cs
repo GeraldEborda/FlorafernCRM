@@ -1,5 +1,6 @@
 ﻿using System.Net.Mail;
 using System.Text.RegularExpressions;
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
@@ -23,10 +24,12 @@ namespace CRMFlorafern.api.Controllers
             { "Birthday", "Anniversary", "Other" };
 
         private readonly CrmDbContext _context;
+        private readonly AuditLogger _audit;
 
-        public CustomersController(CrmDbContext context)
+        public CustomersController(CrmDbContext context, AuditLogger audit)
         {
             _context = context;
+            _audit = audit;
         }
 
         // =========================================================
@@ -116,6 +119,8 @@ namespace CRMFlorafern.api.Controllers
             _context.Customers.Add(customer);
             await _context.SaveChangesAsync();
 
+            await _audit.LogAsync(AuditActions.CustomerCreated, $"Added {NameOf(customer)}.", "Customer", customer.CustomerId);
+
             var detail = await BuildDetailAsync(customer.CustomerId);
 
             return CreatedAtAction(
@@ -152,11 +157,16 @@ namespace CRMFlorafern.api.Controllers
             if (customer == null)
                 return NotFound(new { message = "Customer not found." });
 
+            var before = (customer.FirstName, customer.LastName, customer.ContactNumber, customer.Email, customer.Address);
+
             ApplyProfile(customer, request);
             ApplyPreference(customer, request);
             SyncOccasions(customer, request);
 
             await _context.SaveChangesAsync();
+
+            await _audit.LogAsync(AuditActions.CustomerUpdated,
+                $"Edited {NameOf(customer)}: {ChangedFields(before, customer)}.", "Customer", customer.CustomerId);
 
             return Ok(await BuildDetailAsync(id));
         }
@@ -183,6 +193,9 @@ namespace CRMFlorafern.api.Controllers
 
             customer.IsActive = request.IsActive;
             await _context.SaveChangesAsync();
+
+            await _audit.LogAsync(AuditActions.CustomerStatusChanged,
+                $"{(request.IsActive ? "Activated" : "Deactivated")} {NameOf(customer)}.", "Customer", customer.CustomerId);
 
             return NoContent();
         }
@@ -228,12 +241,32 @@ namespace CRMFlorafern.api.Controllers
             _context.Customers.Remove(customer);
             await _context.SaveChangesAsync();
 
+            await _audit.LogAsync(AuditActions.CustomerDeleted, $"Deleted {NameOf(customer)}.", "Customer", id);
+
             return NoContent();
         }
 
         // =========================================================
         // HELPERS
         // =========================================================
+
+        private static string NameOf(Customer c) => $"{c.FirstName} {c.LastName}".Trim();
+
+        /// <summary>For the audit log: which profile fields an edit changed.</summary>
+        private static string ChangedFields(
+            (string First, string Last, string Contact, string Email, string Address) before, Customer after)
+        {
+            var changed = new List<string>();
+
+            if (before.First != after.FirstName || before.Last != after.LastName) changed.Add("name");
+            if (before.Contact != after.ContactNumber) changed.Add("contact number");
+            if (before.Email != after.Email) changed.Add("email");
+            if (before.Address != after.Address) changed.Add("address");
+
+            return changed.Count > 0
+                ? string.Join(", ", changed) + " (and preferences/occasions as saved)"
+                : "preferences or occasions";
+        }
 
         private async Task<CustomerDetailDto?> BuildDetailAsync(int id)
         {

@@ -1,4 +1,5 @@
-﻿using CRMFlorafern.api.Security;
+﻿using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -21,11 +22,13 @@ namespace CRMFlorafern.api.Controllers
 
         private readonly CrmDbContext _context;
         private readonly ITenantContext _tenant;
+        private readonly AuditLogger _audit;
 
-        public SalesController(CrmDbContext context, ITenantContext tenant)
+        public SalesController(CrmDbContext context, ITenantContext tenant, AuditLogger audit)
         {
             _context = context;
             _tenant = tenant;
+            _audit = audit;
         }
 
         // =========================================================
@@ -235,6 +238,11 @@ namespace CRMFlorafern.api.Controllers
                     message = "The sale could not be saved. Please try again."
                 });
             }
+
+            await _audit.LogAsync(AuditActions.SaleCreated,
+                $"TXN-{transaction.SalesTransactionId:D6}: ₱{total:N2} to {customer.FirstName} {customer.LastName} " +
+                $"at {branch.Name} ({status}, {method}).",
+                "Sale", transaction.SalesTransactionId);
 
             var receipt = new SaleReceiptDto
             {
