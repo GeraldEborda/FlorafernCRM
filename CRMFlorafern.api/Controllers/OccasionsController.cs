@@ -67,8 +67,15 @@ public class OccasionsController : ControllerBase
             .Select(r =>
             {
                 DateTime next = ReminderHelpers.NextOccurrence(r.OccasionDate, today);
-                string key = $"occ:{r.CustomerOccasionId}:{next.Year}";
-                bool isSent = sentMap.TryGetValue(key, out var sentAt);
+                int daysAway = (next - today).Days;
+                bool isSent = sentMap.TryGetValue($"occ:{r.CustomerOccasionId}:{next.Year}", out var sentAt);
+
+                // Once this year's date has passed, "next" is next year's occurrence. Until its reminder
+                // window starts, keep showing the reminder sent for this year's occasion. Occasions still
+                // ahead this year never inherit last year's status, so they can be sent early.
+                if (!isSent && next.Year > today.Year && daysAway > ReminderHelpers.ReminderWindowDays)
+                    isSent = sentMap.TryGetValue($"occ:{r.CustomerOccasionId}:{today.Year}", out sentAt);
+
                 string? blocked = ReminderHelpers.BlockedReason(r.ReminderEnabled, r.MarketingConsent);
 
                 return new OccasionReminderDto
@@ -81,7 +88,7 @@ public class OccasionsController : ControllerBase
                     PersonAssociated = r.PersonAssociated,
                     OccasionDate = r.OccasionDate,
                     NextDate = next,
-                    DaysAway = (next - today).Days,
+                    DaysAway = daysAway,
                     ReminderEnabled = r.ReminderEnabled,
                     MarketingConsent = r.MarketingConsent,
                     CanSendReminder = blocked == null,
@@ -191,6 +198,9 @@ public class OccasionsController : ControllerBase
 /// <summary>Small helpers shared by the occasion and notification controllers.</summary>
 internal static class ReminderHelpers
 {
+    /// <summary>How many days before an occasion its reminder becomes due (and shows in Notifications).</summary>
+    public const int ReminderWindowDays = 14;
+
     /// <summary>
     /// Occasions a reminder may be sent for: "Remind" is on, and the customer is active and has agreed
     /// to marketing messages (the reminder text is promotional, like a campaign).

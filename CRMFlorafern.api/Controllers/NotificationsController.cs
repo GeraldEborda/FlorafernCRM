@@ -21,7 +21,6 @@ namespace CRMFlorafern.api.Controllers;
 [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
 public class NotificationsController : ControllerBase
 {
-    private const int OccasionWindowDays = 14;
     private const int OverdueAfterDays = 14;
 
     private readonly CrmDbContext _db;
@@ -184,7 +183,7 @@ public class NotificationsController : ControllerBase
             DateTime next = ReminderHelpers.NextOccurrence(o.OccasionDate, today);
             int days = (next - today).Days;
 
-            if (days > OccasionWindowDays)
+            if (days > ReminderHelpers.ReminderWindowDays)
                 continue;
 
             string key = $"occ:{o.CustomerOccasionId}:{next.Year}";
