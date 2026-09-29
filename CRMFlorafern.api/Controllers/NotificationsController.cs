@@ -210,7 +210,7 @@ public class NotificationsController : ControllerBase
 
         // ---- overdue balances ----
 
-        var oldestUnpaid = await _db.SalesTransactions
+        var oldestUnpaid = await _db.SalesTransactions.NotVoided()
             .AsNoTracking()
             .Where(s => s.RemainingBalance > 0m)
             .GroupBy(s => s.CustomerId)

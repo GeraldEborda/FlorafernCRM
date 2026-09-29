@@ -49,7 +49,7 @@ public class CreditController : ControllerBase
             .Select(c => new { c.CustomerId, c.FirstName, c.LastName, c.ContactNumber, c.OutstandingBalance, c.IsActive })
             .ToListAsync();
 
-        var salesAgg = await _db.SalesTransactions
+        var salesAgg = await _db.SalesTransactions.NotVoided()
             .AsNoTracking()
             .GroupBy(s => s.CustomerId)
             .Select(g => new
@@ -60,7 +60,7 @@ public class CreditController : ControllerBase
             })
             .ToListAsync();
 
-        var oldestUnpaid = await _db.SalesTransactions
+        var oldestUnpaid = await _db.SalesTransactions.NotVoided()
             .AsNoTracking()
             .Where(s => s.RemainingBalance > 0m)
             .GroupBy(s => s.CustomerId)
@@ -131,7 +131,7 @@ public class CreditController : ControllerBase
             })
             .ToListAsync();
 
-        var since = await _db.SalesTransactions
+        var since = await _db.SalesTransactions.NotVoided()
             .AsNoTracking()
             .Where(s => s.CustomerId == customerId && s.RemainingBalance > 0m)
             .MinAsync(s => (DateTime?)s.TransactionDate);
@@ -257,7 +257,7 @@ public class CreditController : ControllerBase
     /// </summary>
     private async Task ApplyToOldestSalesAsync(int customerId, decimal amount)
     {
-        var unpaid = await _db.SalesTransactions
+        var unpaid = await _db.SalesTransactions.NotVoided()
             .Where(s => s.CustomerId == customerId && s.RemainingBalance > 0m)
             .OrderBy(s => s.TransactionDate)
             .ToListAsync();

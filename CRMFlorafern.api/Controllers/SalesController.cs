@@ -68,14 +68,15 @@ namespace CRMFlorafern.api.Controllers
             var (p, size) = PagedResult<SaleListItemDto>.Normalize(page, pageSize);
             var query = Filtered(filter);
 
+            // Voided sales are listed (so the count includes them) but add nothing to the totals.
             var totals = await query
                 .GroupBy(_ => 1)
                 .Select(g => new
                 {
                     Count = g.Count(),
-                    Amount = g.Sum(s => s.TotalAmount),
-                    Paid = g.Sum(s => s.AmountPaid),
-                    Outstanding = g.Sum(s => s.RemainingBalance)
+                    Amount = g.Sum(s => s.Status == SaleStatus.Voided ? 0m : s.TotalAmount),
+                    Paid = g.Sum(s => s.Status == SaleStatus.Voided ? 0m : s.AmountPaid),
+                    Outstanding = g.Sum(s => s.Status == SaleStatus.Voided ? 0m : s.RemainingBalance)
                 })
                 .FirstOrDefaultAsync();
 
@@ -392,6 +393,100 @@ namespace CRMFlorafern.api.Controllers
         }
 
         // =========================================================
+        // POST: api/sales/5/void   { "reason": "Rang up the wrong customer" }
+        // A mistaken sale is voided, never deleted: it stays in the list (greyed out) but no longer
+        // counts in revenue, points, balances or lifetime spend (NotVoided() everywhere).
+        // =========================================================
+
+        [HttpPost("{id:int}/void")]
+        [SessionAuth(UserRole.Owner, UserRole.Manager)]
+        public async Task<ActionResult<SaleListItemDto>> VoidSale(int id, [FromBody] VoidSaleRequest? request)
+        {
+            string reason = (request?.Reason ?? string.Empty).Trim();
+
+            if (reason.Length == 0)
+                return Bad("Please give a reason for voiding the sale.");
+
+            if (reason.Length > 200)
+                return Bad("The reason must be 200 characters or fewer.");
+
+            var sale = await _context.SalesTransactions
+                .Include(s => s.Branch)
+                .Include(s => s.SalesDetails)
+                    .ThenInclude(d => d.Product)
+                .FirstOrDefaultAsync(s => s.SalesTransactionId == id);
+
+            if (sale == null)
+                return NotFound(new { message = "Sale not found." });
+
+            // A Manager tied to one branch voids only that branch's sales (same rule as approving discounts).
+            if (_tenant.IsBranchRestricted && sale.BranchId != _tenant.BranchId)
+                return StatusCode(StatusCodes.Status403Forbidden, new { message = "You can only void sales made at your own branch." });
+
+            string reference = $"TXN-{sale.SalesTransactionId:D6}";
+
+            if (sale.IsVoided)
+                return Conflict(new { message = $"{reference} was already voided on {sale.VoidedAt?.ToLocalTime():MMM d, yyyy}." });
+
+            var customer = await _context.Customers.FirstOrDefaultAsync(c => c.CustomerId == sale.CustomerId);
+
+            if (customer == null)
+                return NotFound(new { message = "The sale's customer was not found." });
+
+            // ---- points: take back what the sale earned, give back what it redeemed ----
+
+            int earned = (int)Math.Floor(sale.TotalAmount / 100m);
+            int redeemed = (int)sale.Discount;
+            int pointsBefore = customer.LoyaltyPoints;
+            int pointsTarget = pointsBefore - earned + redeemed;
+            int pointsShort = pointsTarget < 0 ? -pointsTarget : 0;   // already spent (e.g. on a reward)
+
+            customer.LoyaltyPoints = Math.Max(0, pointsTarget);
+
+            // ---- balance: remove what is still unpaid on this sale. Money already paid (at the counter or
+            //      later through Credit & Balances) is not refunded; those CreditPayment rows stay. ----
+
+            decimal unpaid = sale.RemainingBalance;
+            decimal paid = sale.AmountPaid;
+            decimal balanceBefore = customer.OutstandingBalance;
+
+            customer.OutstandingBalance = Math.Max(0m, balanceBefore - unpaid);
+
+            // Lifetime spend (and so the Bronze-Platinum tier) is not stored: it is the sum of the sales
+            // that count, so marking the sale Voided lowers it.
+            sale.Status = SaleStatus.Voided;
+            sale.VoidedAt = DateTime.UtcNow;
+            sale.VoidedByUserId = HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int userId
+                ? userId
+                : null;
+            sale.VoidReason = reason;
+
+            await _context.SaveChangesAsync();
+
+            string name = $"{customer.FirstName} {customer.LastName}".Trim();
+
+            string points = $"points -{earned:N0} earned" +
+                            (redeemed > 0 ? $", +{redeemed:N0} redeemed given back" : "") +
+                            $" ({pointsBefore:N0} → {customer.LoyaltyPoints:N0}" +
+                            (pointsShort > 0 ? $"; {pointsShort:N0} already spent, so set to 0" : "") + ")";
+
+            string balance = unpaid > 0m
+                ? $"unpaid ₱{unpaid:N2} removed from balance (₱{balanceBefore:N2} → ₱{customer.OutstandingBalance:N2})"
+                : "nothing unpaid";
+
+            string refund = paid > 0m
+                ? $" ₱{paid:N2} already paid on it (at the counter and/or via Credit & Balances) was not refunded."
+                : string.Empty;
+
+            await _audit.LogAsync(AuditActions.SaleVoided,
+                $"{reference} voided: ₱{sale.TotalAmount:N2} to {name}. Reason: {reason}. Reversed {points}; {balance}.{refund}",
+                "Sale", sale.SalesTransactionId);
+
+            var names = new Dictionary<int, string> { [customer.CustomerId] = name };
+            return Ok(ToListItem(sale, names));
+        }
+
+        // =========================================================
         // HELPERS
         // =========================================================
 
@@ -480,8 +575,11 @@ namespace CRMFlorafern.api.Controllers
                 query = query.Where(s => s.TransactionDate < toUtc);
             }
 
-            if (!string.IsNullOrWhiteSpace(f.Status))
-                query = query.Where(s => s.PaymentStatus == f.Status);
+            // "Voided" lists voided sales; a payment status lists the sales that count with that status.
+            if (f.Status == SaleStatus.Voided)
+                query = query.Where(s => s.Status == SaleStatus.Voided);
+            else if (!string.IsNullOrWhiteSpace(f.Status))
+                query = query.Where(s => s.PaymentStatus == f.Status && s.Status != SaleStatus.Voided);
 
             if (!string.IsNullOrWhiteSpace(f.Search))
             {
@@ -546,7 +644,10 @@ namespace CRMFlorafern.api.Controllers
                 DiscountCode = s.DiscountCode,
                 DiscountReason = s.DiscountReason,
                 BranchId = s.BranchId,
-                BranchName = s.Branch?.Name ?? string.Empty
+                BranchName = s.Branch?.Name ?? string.Empty,
+                Status = s.Status,
+                VoidedAt = s.VoidedAt,
+                VoidReason = s.VoidReason
             };
         }
     }

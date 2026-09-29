@@ -1,3 +1,4 @@
+using CRMFlorafern.domain.Entities;
 using CRMFlorafern.infrastructure.data;
 using Microsoft.EntityFrameworkCore;
 
@@ -117,6 +118,7 @@ public static class CustomerSegments
     public static async Task<Dictionary<int, string>> ForShopAsync(CrmDbContext db)
     {
         var sales = await db.SalesTransactions
+            .NotVoided()
             .AsNoTracking()
             .Select(s => new { s.CustomerId, s.TransactionDate, s.TotalAmount })
             .ToListAsync();

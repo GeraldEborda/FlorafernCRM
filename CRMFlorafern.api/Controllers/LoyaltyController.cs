@@ -41,7 +41,7 @@ public class LoyaltyController : ControllerBase
     [HttpGet("summary")]
     public async Task<ActionResult<LoyaltySummaryDto>> GetSummary()
     {
-        var sales = await _db.SalesTransactions
+        var sales = await _db.SalesTransactions.NotVoided()
             .AsNoTracking()
             .Select(s => new { s.CustomerId, s.TotalAmount, s.Discount })
             .ToListAsync();
@@ -276,7 +276,7 @@ public class LoyaltyController : ControllerBase
     [HttpGet("history")]
     public async Task<ActionResult<List<LoyaltyHistoryItemDto>>> GetHistory()
     {
-        var sales = await _db.SalesTransactions
+        var sales = await _db.SalesTransactions.NotVoided()
             .AsNoTracking()
             .OrderByDescending(s => s.TransactionDate)
             .Take(500)

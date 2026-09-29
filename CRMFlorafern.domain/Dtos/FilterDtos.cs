@@ -16,7 +16,7 @@ public class SalesFilter
     /// <summary>Last day, local date, inclusive.</summary>
     public DateTime? To { get; set; }
 
-    /// <summary>"Fully Paid", "Partial" or "Credit".</summary>
+    /// <summary>"Fully Paid", "Partial" or "Credit" (payment status of sales that count), or "Voided".</summary>
     public string? Status { get; set; }
 
     /// <summary>Enterprise shops: one branch. Staff tied to a branch always get their own.</summary>

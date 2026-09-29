@@ -40,7 +40,8 @@ public class ReportsController : ControllerBase
         _tenant = tenant;
     }
 
-    private IQueryable<SalesTransaction> Sales() => _db.SalesTransactions.InBranch(_branchId);
+    /// <summary>The sales every report uses: voided sales never count.</summary>
+    private IQueryable<SalesTransaction> Sales() => _db.SalesTransactions.NotVoided().InBranch(_branchId);
 
     private sealed class SaleRow
     {

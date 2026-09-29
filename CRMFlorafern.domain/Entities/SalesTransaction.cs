@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace CRMFlorafern.domain.Entities
@@ -46,11 +47,44 @@ namespace CRMFlorafern.domain.Entities
         /// <summary>The Manager or Owner who approved the manual discount.</summary>
         public int? DiscountApprovedByUserId { get; set; }
 
+        // ---- voiding (a mistaken sale is voided, never deleted) ----
+
+        /// <summary>SaleStatus.Completed or SaleStatus.Voided. Voided sales count nowhere (NotVoided()).</summary>
+        public string Status { get; set; } = SaleStatus.Completed;
+
+        public DateTime? VoidedAt { get; set; }
+
+        public int? VoidedByUserId { get; set; }
+
+        public string? VoidReason { get; set; }
+
         public Customer? Customer { get; set; }
 
         public Branch? Branch { get; set; }
 
         public ICollection<SalesDetail> SalesDetails { get; set; }
             = new List<SalesDetail>();
+
+        public bool IsVoided => Status == SaleStatus.Voided;
+    }
+
+    public static class SaleStatus
+    {
+        public const string Completed = "Completed";
+        public const string Voided = "Voided";
+    }
+
+    public static class SalesTransactionQueries
+    {
+        /// <summary>
+        /// Sales that count: every revenue, points, balance and spend calculation must use this.
+        /// Only the Sales list itself (which shows voided sales greyed out) reads voided sales.
+        /// </summary>
+        public static IQueryable<SalesTransaction> NotVoided(this IQueryable<SalesTransaction> sales) =>
+            sales.Where(s => s.Status != SaleStatus.Voided);
+
+        /// <summary>Sale lines of sales that count (see NotVoided).</summary>
+        public static IQueryable<SalesDetail> NotVoided(this IQueryable<SalesDetail> lines) =>
+            lines.Where(d => d.SalesTransaction!.Status != SaleStatus.Voided);
     }
 }

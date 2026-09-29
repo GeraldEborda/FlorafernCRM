@@ -2,6 +2,7 @@
 using CRMFlorafern.api.Analytics;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Tenancy;
@@ -71,6 +72,7 @@ public class BusinessIntelligenceController : ControllerBase
 
         // Analyse one branch's sales (staff assigned to a branch: always their branch) or the whole shop.
         var saleRows = await _db.SalesTransactions
+            .NotVoided()
             .InBranch(BranchScope.Resolve(_tenant, branchId))
             .AsNoTracking()
             .Select(s => new
@@ -214,6 +216,7 @@ public class BusinessIntelligenceController : ControllerBase
         // ---------------------------------------------------------
 
         var productRows = await _db.SalesDetails
+            .NotVoided()
             .AsNoTracking()
             .GroupBy(d => d.ProductId)
             .Select(g => new

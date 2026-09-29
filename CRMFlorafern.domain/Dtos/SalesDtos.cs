@@ -55,12 +55,26 @@ public class SaleListItemDto
     public int BranchId { get; set; }
     public string BranchName { get; set; } = string.Empty;
 
+    /// <summary>"Completed" or "Voided". Voided sales are listed (greyed out) but count nowhere.</summary>
+    public string Status { get; set; } = "Completed";
+    public DateTime? VoidedAt { get; set; }
+    public string? VoidReason { get; set; }
+
+    [JsonIgnore]
+    public bool IsVoided => Status == "Voided";
+
     [JsonIgnore]
     public string Reference => $"TXN-{SalesTransactionId:D6}";
 
     /// <summary>Every ₱100 spent = 1 loyalty point.</summary>
     [JsonIgnore]
     public int PointsEarned => (int)Math.Floor(TotalAmount / 100m);
+}
+
+public class VoidSaleRequest
+{
+    /// <summary>Why the sale is voided (required, up to 200 characters).</summary>
+    public string? Reason { get; set; }
 }
 
 public class CreateSaleRequest

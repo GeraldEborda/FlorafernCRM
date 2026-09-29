@@ -43,6 +43,7 @@ namespace CRMFlorafern
         private readonly Label lblTitle = new();
         private readonly Label lblCount = new();
         private readonly RoundedButton btnNew = new();
+        private readonly RoundedButton btnVoid = new();
         private readonly Label lblTotalSales = new();
         private readonly Label lblCollected = new();
         private readonly Label lblOutstanding = new();
@@ -128,6 +129,27 @@ namespace CRMFlorafern
             FloraTheme.StylePrimary(btnNew);
             btnNew.Click += BtnNew_Click;
 
+            // Owner and Manager only: void the selected sale (enabled for a sale that is not voided yet).
+            btnVoid.Text = "Void Sale";
+            btnVoid.Size = new Size(120, 40);
+            btnVoid.Margin = new Padding(0, 0, 10, 0);
+            btnVoid.Enabled = false;
+            btnVoid.Visible = CanVoid;
+            FloraTheme.StyleDanger(btnVoid);
+            btnVoid.Click += BtnVoid_Click;
+
+            var headerButtons = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                BackColor = Color.Transparent,
+                Anchor = AnchorStyles.Right,
+                Margin = new Padding(0)
+            };
+            headerButtons.Controls.Add(btnVoid);
+            headerButtons.Controls.Add(btnNew);
+
             var header = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
@@ -140,7 +162,7 @@ namespace CRMFlorafern
             header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             header.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             header.Controls.Add(titlePanel, 0, 0);
-            header.Controls.Add(btnNew, 1, 0);
+            header.Controls.Add(headerButtons, 1, 0);
 
             // ---------------- summary tiles ----------------
 
@@ -172,7 +194,7 @@ namespace CRMFlorafern
             _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); FiltersChanged(); };
 
             StyleFilterCombo(cmbStatus);
-            cmbStatus.Items.AddRange(new object[] { "All Status", "Fully Paid", "Partial", "Credit" });
+            cmbStatus.Items.AddRange(new object[] { "All Status", "Fully Paid", "Partial", "Credit", "Voided" });
             cmbStatus.SelectedIndex = 0;
             cmbStatus.SelectedIndexChanged += (_, _) => FiltersChanged();
 
@@ -331,7 +353,13 @@ namespace CRMFlorafern
             grid.CellPainting += Grid_CellPainting;
             grid.CellFormatting += Grid_CellFormatting;
             grid.CellDoubleClick += Grid_CellDoubleClick;
+            grid.SelectionChanged += (_, _) => btnVoid.Enabled = Selected() is { IsVoided: false };
         }
+
+        private bool CanVoid => _session.IsOwner || _session.IsManager;
+
+        private SaleListItemDto? Selected() =>
+            grid.SelectedRows.Count > 0 ? grid.SelectedRows[0].Tag as SaleListItemDto : null;
 
         private static DataGridViewTextBoxColumn Col(
             string name, string header, float weight, DataGridViewContentAlignment align, int minWidth)
@@ -550,6 +578,27 @@ namespace CRMFlorafern
             if (style == null)
                 return;
 
+            // Voided sales stay in the list, greyed out (they count nowhere).
+            if (s.IsVoided)
+            {
+                string column = grid.Columns[e.ColumnIndex].Name;
+
+                if (column == ColTotal || column == ColPaid)
+                {
+                    e.Value = FloraTheme.Money(column == ColTotal ? s.TotalAmount : s.AmountPaid);
+                    e.FormattingApplied = true;
+                }
+                else if (column == ColBalance)
+                {
+                    e.Value = FloraTheme.Dash;
+                    e.FormattingApplied = true;
+                }
+
+                style.ForeColor = FloraTheme.TextMuted;
+                style.SelectionForeColor = FloraTheme.TextMuted;
+                return;
+            }
+
             switch (grid.Columns[e.ColumnIndex].Name)
             {
                 case ColCustomer:
@@ -621,12 +670,22 @@ namespace CRMFlorafern
                 TextRenderer.DrawText(
                     g, s.Reference, _fBold,
                     new Rectangle(r.X + 10, r.Y + 11, r.Width - 16, 20),
-                    FloraTheme.Primary, flags | TextFormatFlags.Left);
+                    s.IsVoided ? FloraTheme.TextMuted : FloraTheme.Primary, flags | TextFormatFlags.Left);
 
                 TextRenderer.DrawText(
                     g, s.TransactionDate.ToLocalTime().ToString("yyyy-MM-dd"), _fSmall,
                     new Rectangle(r.X + 10, r.Y + 31, r.Width - 16, 16),
                     FloraTheme.TextMuted, flags | TextFormatFlags.Left);
+            }
+            else if (s.IsVoided)
+            {
+                var pill = new Rectangle(r.X + (r.Width - 64) / 2, r.Y + 10, 64, 20);
+                FloraTheme.DrawPill(g, pill, "voided", FloraTheme.NeutralSoft, FloraTheme.NeutralText, _fPill);
+
+                TextRenderer.DrawText(
+                    g, s.VoidedAt?.ToLocalTime().ToString("MMM d") ?? string.Empty, _fSmall,
+                    new Rectangle(r.X, r.Y + 32, r.Width, 16),
+                    FloraTheme.TextMuted, flags | TextFormatFlags.HorizontalCenter);
             }
             else
             {
@@ -670,6 +729,17 @@ namespace CRMFlorafern
                 await LoadAsync();
         }
 
+        private async void BtnVoid_Click(object? sender, EventArgs e)
+        {
+            if (!CanVoid || Selected() is not { IsVoided: false } sale)
+                return;
+
+            using var dialog = new VoidSaleForm(_service, sale);
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                await LoadAsync();
+        }
+
         private void Grid_CellDoubleClick(object? sender, DataGridViewCellEventArgs e)
         {
             if (e.RowIndex < 0)
@@ -694,7 +764,9 @@ namespace CRMFlorafern
                 $"Total: {FloraTheme.Money(s.TotalAmount)}\n" +
                 $"Paid ({s.PaymentMethod}): {FloraTheme.Money(s.AmountPaid)}\n" +
                 $"Balance: {FloraTheme.Money(s.RemainingBalance)}\n" +
-                $"Status: {s.PaymentStatus}   Points earned: +{s.PointsEarned}",
+                (s.IsVoided
+                    ? $"VOIDED on {s.VoidedAt?.ToLocalTime():MMMM d, yyyy h:mm tt}\nReason: {s.VoidReason}"
+                    : $"Status: {s.PaymentStatus}   Points earned: +{s.PointsEarned}"),
                 "Sale details",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);

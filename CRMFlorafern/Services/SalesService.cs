@@ -34,5 +34,10 @@ namespace CRMFlorafern.Services
         public Task<ApiResult<SaleReceiptDto>> CreateAsync(CreateSaleRequest request) =>
             ApiCall.SendAsync<SaleReceiptDto>(
                 () => _http.PostAsJsonAsync("api/sales", request));
+
+        /// <summary>Voids a sale (Owner/Manager): reverses its points and unpaid balance; it stays listed as Voided.</summary>
+        public Task<ApiResult<SaleListItemDto>> VoidAsync(int id, string reason) =>
+            ApiCall.SendAsync<SaleListItemDto>(
+                () => _http.PostAsJsonAsync($"api/sales/{id}/void", new VoidSaleRequest { Reason = reason }));
     }
 }

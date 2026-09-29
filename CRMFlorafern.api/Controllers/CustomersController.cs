@@ -112,15 +112,16 @@ namespace CRMFlorafern.api.Controllers
                     LoyaltyPoints = c.LoyaltyPoints,
                     OutstandingBalance = c.OutstandingBalance,
 
+                    // Voided sales count nowhere (so they do not raise the Bronze-Platinum tier either).
                     PurchaseCount = _context.SalesTransactions
-                        .Count(s => s.CustomerId == c.CustomerId),
+                        .Count(s => s.CustomerId == c.CustomerId && s.Status != SaleStatus.Voided),
 
                     TotalSpent = _context.SalesTransactions
-                        .Where(s => s.CustomerId == c.CustomerId)
+                        .Where(s => s.CustomerId == c.CustomerId && s.Status != SaleStatus.Voided)
                         .Sum(s => (decimal?)s.TotalAmount) ?? 0m,
 
                     LastPurchaseDate = _context.SalesTransactions
-                        .Where(s => s.CustomerId == c.CustomerId)
+                        .Where(s => s.CustomerId == c.CustomerId && s.Status != SaleStatus.Voided)
                         .Max(s => (DateTime?)s.TransactionDate)
                 });
 
@@ -329,6 +330,7 @@ namespace CRMFlorafern.api.Controllers
                 return null;
 
             var sales = _context.SalesTransactions
+                .NotVoided()
                 .AsNoTracking()
                 .Where(s => s.CustomerId == id);
 

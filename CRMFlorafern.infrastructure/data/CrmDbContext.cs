@@ -244,6 +244,17 @@ namespace CRMFlorafern.infrastructure.data
                 entity.Property(x => x.DiscountReason)
                     .HasMaxLength(200);
 
+                // Existing rows become "Completed" through the column default.
+                entity.Property(x => x.Status)
+                    .HasMaxLength(20)
+                    .IsRequired()
+                    .HasDefaultValue(SaleStatus.Completed);
+
+                entity.Property(x => x.VoidReason)
+                    .HasMaxLength(200);
+
+                entity.Ignore(x => x.IsVoided);
+
                 // The link to Customer is configured once, on Customer (HasMany SalesTransactions).
                 // Configuring it here as well with .WithMany() made EF treat it as a second relationship
                 // and add an unused shadow column, CustomerId1.

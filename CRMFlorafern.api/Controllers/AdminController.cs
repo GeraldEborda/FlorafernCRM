@@ -44,6 +44,7 @@ public partial class AdminController : ControllerBase
         var users = await CountPerTenantAsync(_db.Users.Where(u => u.TenantId != null).Select(u => u.TenantId!.Value));
 
         var sales = await _db.SalesTransactions.IgnoreQueryFilters()
+            .NotVoided()
             .GroupBy(s => s.TenantId)
             .Select(g => new { TenantId = g.Key, Total = g.Sum(s => s.TotalAmount) })
             .ToDictionaryAsync(x => x.TenantId, x => x.Total);
@@ -328,12 +329,14 @@ public partial class AdminController : ControllerBase
         var current = await CurrentSubscriptions().Include(s => s.Tenant).AsNoTracking().ToListAsync();
 
         var salesPerTenant = await _db.SalesTransactions.IgnoreQueryFilters()
+            .NotVoided()
             .Where(s => s.TransactionDate >= firstMonth)
             .GroupBy(s => s.TenantId)
             .Select(g => new { TenantId = g.Key, Total = g.Sum(s => s.TotalAmount), Count = g.Count() })
             .ToListAsync();
 
         var salesPerMonth = await _db.SalesTransactions.IgnoreQueryFilters()
+            .NotVoided()
             .Where(s => s.TransactionDate >= firstMonth)
             .GroupBy(s => new { s.TransactionDate.Year, s.TransactionDate.Month })
             .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(s => s.TotalAmount) })

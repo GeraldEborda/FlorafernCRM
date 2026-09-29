@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Tenancy;
@@ -31,7 +32,7 @@ public class DashboardController : ControllerBase
     [HttpGet("summary")]
     public async Task<ActionResult<DashboardSummaryDto>> GetSummary([FromQuery] int? branchId)
     {
-        var sales = _db.SalesTransactions.InBranch(BranchScope.Resolve(_tenant, branchId));
+        var sales = _db.SalesTransactions.NotVoided().InBranch(BranchScope.Resolve(_tenant, branchId));
 
         DateTime now = DateTime.Now;
         DateTime today = now.Date;
