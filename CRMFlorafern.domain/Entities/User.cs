@@ -44,4 +44,10 @@ public class User
 
     /// <summary>When the user agreed to TermsVersion. Null = has not agreed yet.</summary>
     public DateTime? TermsAgreedAt { get; set; }
+
+    /// <summary>
+    /// The password was set by someone else (a seeded account); the app makes the user change it at
+    /// the next sign-in, before opening the main window. Cleared by a successful password change.
+    /// </summary>
+    public bool MustChangePassword { get; set; }
 }

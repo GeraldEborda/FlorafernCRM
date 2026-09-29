@@ -13,7 +13,8 @@ namespace CRMFlorafern
 
             var api = new Services.ApiClient("https://localhost:7044/");
 
-            // Sign in -> agree to Terms (first time only) -> use the app -> (Sign Out) -> sign in again.
+            // Sign in -> change a seeded password (first time only) -> agree to Terms (first time only)
+            // -> use the app -> (Sign Out) -> sign in again.
             // Closing the window with the X exits the application.
             while (true)
             {
@@ -21,6 +22,20 @@ namespace CRMFlorafern
 
                 if (login.ShowDialog() != DialogResult.OK || login.Session is null)
                     return;
+
+                // A seeded account (known password): choose a new one first, or go back to sign-in.
+                if (login.Session.MustChangePassword)
+                {
+                    using var change = new SettingsForm(api, login.Session, passwordChangeRequired: true);
+
+                    if (change.ShowDialog() != DialogResult.OK)
+                    {
+                        SignOut(api);
+                        continue;
+                    }
+
+                    login.Session.MustChangePassword = false;
+                }
 
                 // Block on Terms & Conditions only if this account has not agreed to the current version yet.
                 if (!HasAgreedToTerms(api))
@@ -41,6 +56,19 @@ namespace CRMFlorafern
 
                 if (!main.SignedOut)
                     return;
+            }
+        }
+
+        /// <summary>Ends the session on the API (best effort, e.g. when the password change was cancelled).</summary>
+        private static void SignOut(Services.ApiClient api)
+        {
+            try
+            {
+                Task.Run(() => api.HttpClient.PostAsync("api/auth/logout", null)).GetAwaiter().GetResult();
+            }
+            catch (System.Net.Http.HttpRequestException)
+            {
+                // API not reachable: the token ends when the API restarts or after the idle timeout.
             }
         }
 

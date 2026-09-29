@@ -98,5 +98,8 @@ namespace CRMFlorafern.Services
 
         /// <summary>Feature names the shop's plan includes, e.g. "BusinessIntelligence".</summary>
         public List<string> Features { get; set; } = new();
+
+        /// <summary>A seeded account: the password must be changed before the main window opens.</summary>
+        public bool MustChangePassword { get; set; }
     }
 }

@@ -234,7 +234,8 @@ namespace CRMFlorafern.Forms
                     BranchId = result.BranchId,
                     BranchName = result.BranchName ?? string.Empty,
                     IsBranchRestricted = result.IsBranchRestricted,
-                    Features = SessionContext.ParseFeatures(result.Features)
+                    Features = SessionContext.ParseFeatures(result.Features),
+                    MustChangePassword = result.MustChangePassword
                 };
 
                 DialogResult = DialogResult.OK;

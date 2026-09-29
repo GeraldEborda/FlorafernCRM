@@ -21,6 +21,10 @@ namespace CRMFlorafern.infrastructure.data;
 ///   Petal & Stem       Micro       Main                  micro.owner, micro.florist
 ///
 /// "Florafern Flowers" is also the shop the AddMultiTenancy migration moves pre-existing data into.
+///
+/// Development only (see Program.cs): the passwords are public. The demo accounts can sign in straight
+/// away (no forced password change, for demos). Outside development only EnsureSuperAdminAsync runs, and
+/// that Super Admin must change the configured password at the first sign-in (MustChangePassword).
 /// </summary>
 public static class DbSeeder
 {
@@ -217,7 +221,7 @@ public static class DbSeeder
         await db.SaveChangesAsync();
     }
 
-    private static User NewUser(UserSeed seed, string email, int? tenantId, int? branchId)
+    private static User NewUser(UserSeed seed, string email, int? tenantId, int? branchId, bool mustChangePassword = false)
     {
         var (hash, salt) = PasswordHasher.Hash(seed.Password);
 
@@ -233,7 +237,46 @@ public static class DbSeeder
             PasswordHash = hash,
             PasswordSalt = salt,
             IsActive = true,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            MustChangePassword = mustChangePassword
         };
+    }
+
+    /// <summary>
+    /// Outside development: creates the Super Admin from configuration when there is none yet.
+    /// Created = true when one was added; Error = why none could be added (null when one already exists
+    /// or was just created). Never uses a built-in password.
+    /// </summary>
+    public static async Task<(bool Created, string? Error)> EnsureSuperAdminAsync(CrmDbContext db, string? username, string? password)
+    {
+        if (await db.Users.AnyAsync(u => u.Role == UserRole.SuperAdmin))
+            return (false, null);
+
+        username = (username ?? string.Empty).Trim();
+
+        if (username.Length == 0 || string.IsNullOrEmpty(password))
+        {
+            return (false,
+                "There is no Super Admin account, and SeedAdmin:Username / SeedAdmin:Password are not set. " +
+                "Set them in appsettings or as environment variables (SeedAdmin__Username, SeedAdmin__Password) " +
+                "and restart the API to create one.");
+        }
+
+        if (username.Length < 3 || username.Length > 100 || username.Any(char.IsWhiteSpace))
+            return (false, "SeedAdmin:Username must be 3-100 characters with no spaces. No Super Admin was created.");
+
+        if (password.Length < 8)
+            return (false, "SeedAdmin:Password must be at least 8 characters. No Super Admin was created.");
+
+        if (await db.Users.AnyAsync(u => u.Username == username))
+            return (false, $"SeedAdmin:Username \"{username}\" is already used by another account. No Super Admin was created.");
+
+        // The password came from configuration: it must be changed at the first sign-in.
+        db.Users.Add(NewUser(
+            new UserSeed("System", "Administrator", username, UserRole.SuperAdmin, password),
+            email: string.Empty, tenantId: null, branchId: null, mustChangePassword: true));
+
+        await db.SaveChangesAsync();
+        return (true, null);
     }
 }

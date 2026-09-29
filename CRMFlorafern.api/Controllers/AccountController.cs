@@ -116,6 +116,7 @@ public class AccountController : ControllerBase
         var (hash, salt) = PasswordHasher.Hash(next);
         user.PasswordHash = hash;
         user.PasswordSalt = salt;
+        user.MustChangePassword = false;
 
         await _db.SaveChangesAsync();
 

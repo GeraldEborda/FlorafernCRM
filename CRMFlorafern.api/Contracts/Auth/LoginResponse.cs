@@ -22,4 +22,7 @@ public class LoginResponse
 
     /// <summary>What the shop's plan includes, e.g. ["MainTransaction", "DataCollection"]. Drives the menu.</summary>
     public List<string> Features { get; set; } = new();
+
+    /// <summary>True for a seeded account that has not changed its password yet.</summary>
+    public bool MustChangePassword { get; set; }
 }

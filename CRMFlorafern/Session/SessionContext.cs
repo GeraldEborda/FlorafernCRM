@@ -43,6 +43,9 @@ public class SessionContext
     /// <summary>What the shop's plan includes (sent by the API at sign-in).</summary>
     public HashSet<Feature> Features { get; set; } = new();
 
+    /// <summary>The account still has its seeded password; Program.cs asks for a new one before MainForm.</summary>
+    public bool MustChangePassword { get; set; }
+
     public bool IsSuperAdmin => Role == "SuperAdmin";
     public bool IsOwner => Role == "Owner";
     public bool IsManager => Role == "Manager";

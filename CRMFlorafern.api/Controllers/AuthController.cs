@@ -132,6 +132,7 @@ public class AuthController : ControllerBase
         IsBranchRestricted = access.IsBranchRestricted,
         Features = access.Tier is SubscriptionTier tier
             ? TierFeatures.For(tier).Select(f => f.ToString()).ToList()
-            : new List<string>()
+            : new List<string>(),
+        MustChangePassword = user.MustChangePassword
     };
 }

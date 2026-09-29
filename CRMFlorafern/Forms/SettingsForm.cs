@@ -15,15 +15,21 @@ namespace CRMFlorafern
     /// not wired to the database yet - there is no notification-preferences table.
     /// Place in: CRMFlorafern.winforms/Forms/SettingsForm.cs
     /// Create it with:  new SettingsForm(apiClient, sessionContext)
+    ///
+    /// passwordChangeRequired: shown as its own window before the main window (a seeded account's first
+    /// sign-in). Only the Password page is shown, and the window closes with OK once the password is changed.
     /// </summary>
     public class SettingsForm : Form
     {
         private readonly AccountService _service;
         private readonly SessionContext _session;
+        private readonly bool _passwordChangeRequired;
 
         private ProfileDto? _profile;
 
         private readonly Label lblTitle = new();
+        private readonly Label lblSubtitle = new();
+        private readonly FlowLayoutPanel tabBar = new();
         private readonly RoundedButton btnTabProfile = new();
         private readonly RoundedButton btnTabPassword = new();
         private readonly RoundedButton btnTabNotifications = new();
@@ -52,14 +58,39 @@ namespace CRMFlorafern
         private readonly RoundedButton btnSavePassword = new();
         private readonly Label lblPasswordMessage = new();
 
-        public SettingsForm(ApiClient api, SessionContext session)
+        public SettingsForm(ApiClient api, SessionContext session, bool passwordChangeRequired = false)
         {
             _service = new AccountService(api);
             _session = session;
+            _passwordChangeRequired = passwordChangeRequired;
 
             BuildUi();
 
-            Load += async (_, _) => await LoadProfileAsync();
+            if (_passwordChangeRequired)
+                ApplyPasswordChangeRequiredMode();
+            else
+                Load += async (_, _) => await LoadProfileAsync();
+        }
+
+        /// <summary>A small window with only the Password page (see the class summary).</summary>
+        private void ApplyPasswordChangeRequiredMode()
+        {
+            Text = "Change Your Password";
+            Icon = Branding.AppIcon;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            MinimumSize = Size.Empty;
+            ClientSize = new Size(500, 450);
+            Padding = new Padding(10, 0, 10, 10);
+
+            lblTitle.Text = "Change your password";
+            lblSubtitle.Text = $"Welcome, {_session.FullName}. Choose a new password to continue.";
+            tabBar.Visible = false;
+
+            SetTab(1);
+            btnSavePassword.Text = "Change Password";
+            AcceptButton = btnSavePassword;
         }
 
         // =========================================================
@@ -85,14 +116,11 @@ namespace CRMFlorafern
             lblTitle.UseMnemonic = false;
             lblTitle.Location = new Point(0, 4);
 
-            var lblSubtitle = new Label
-            {
-                Text = "Manage your profile and preferences",
-                ForeColor = FloraTheme.TextMuted,
-                AutoSize = true,
-                UseMnemonic = false,
-                Location = new Point(2, 46)
-            };
+            lblSubtitle.Text = "Manage your profile and preferences";
+            lblSubtitle.ForeColor = FloraTheme.TextMuted;
+            lblSubtitle.AutoSize = true;
+            lblSubtitle.UseMnemonic = false;
+            lblSubtitle.Location = new Point(2, 46);
 
             var header = new Panel { Dock = DockStyle.Top, Height = 78, BackColor = Color.Transparent };
             header.Controls.Add(lblTitle);
@@ -103,14 +131,11 @@ namespace CRMFlorafern
             btnTabNotifications.Text = "Notifications";
             btnTabPrivacy.Text = "Privacy";
 
-            var tabBar = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                Height = 50,
-                WrapContents = false,
-                FlowDirection = FlowDirection.LeftToRight,
-                BackColor = Color.Transparent
-            };
+            tabBar.Dock = DockStyle.Top;
+            tabBar.Height = 50;
+            tabBar.WrapContents = false;
+            tabBar.FlowDirection = FlowDirection.LeftToRight;
+            tabBar.BackColor = Color.Transparent;
 
             foreach (var (btn, idx) in new[] { (btnTabProfile, 0), (btnTabPassword, 1), (btnTabNotifications, 2), (btnTabPrivacy, 3) })
             {
@@ -426,6 +451,13 @@ namespace CRMFlorafern
                 txtCurrentPassword.Clear();
                 txtNewPassword.Clear();
                 txtConfirmPassword.Clear();
+
+                // The API cleared MustChangePassword; the main window can open now.
+                if (_passwordChangeRequired)
+                {
+                    DialogResult = DialogResult.OK;
+                    return;
+                }
 
                 ShowPasswordMessage("Password updated.", FloraTheme.Success);
             }

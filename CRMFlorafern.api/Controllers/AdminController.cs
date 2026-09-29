@@ -139,7 +139,8 @@ public partial class AdminController : ControllerBase
             TenantId = tenant.TenantId,
             PasswordHash = hash,
             PasswordSalt = salt,
-            IsActive = true
+            IsActive = true,
+            MustChangePassword = true   // the Super Admin chose this password: the Owner replaces it at the first sign-in
         });
 
         await _db.SaveChangesAsync();
