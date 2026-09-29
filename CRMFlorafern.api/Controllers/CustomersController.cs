@@ -1,11 +1,11 @@
-﻿using System.Net.Mail;
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.domain.Loyalty;
+using CRMFlorafern.domain.Validation;
 using CRMFlorafern.infrastructure.data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -522,14 +522,9 @@ namespace CRMFlorafern.api.Controllers
             if (!PhonePattern.IsMatch(contact) || contact.Count(char.IsDigit) < 7)
                 return "Please enter a valid contact number.";
 
-            if (email.Length > 0)
-            {
-                if (email.Length > 150)
-                    return "Email must be 150 characters or fewer.";
-
-                if (!MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
-                    return "Please enter a valid email address.";
-            }
+            // Same email rule as staff accounts (DetailRules); the Customers column holds 150 characters.
+            if (DetailRules.Email(email, maxLength: 150) is string emailError)
+                return emailError;
 
             if (Clean(r.Address).Length > 300) return "Address must be 300 characters or fewer.";
             if (Clean(r.PreferredFlowerTypes).Length > 500) return "Preferred flower types are too long.";

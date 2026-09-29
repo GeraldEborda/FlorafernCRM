@@ -1,5 +1,7 @@
 ﻿using System.Globalization;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
+using PaymentMethodNames = CRMFlorafern.api.Sales.PaymentMethods;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -132,8 +134,9 @@ public class ReportsController : ControllerBase
 
     private async Task<Ctx> LoadAsync(DateTime from, DateTime to)
     {
-        DateTime fromUtc = DateTime.SpecifyKind(from, DateTimeKind.Local).ToUniversalTime();
-        DateTime toUtc = DateTime.SpecifyKind(to.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+        // The chosen days are local (Manila) days.
+        DateTime fromUtc = ShopClock.ToUtc(from);
+        DateTime toUtc = ShopClock.ToUtc(to.AddDays(1));
 
         var saleRows = await Sales()
             .AsNoTracking()
@@ -161,7 +164,7 @@ public class ReportsController : ControllerBase
                 Paid = r.AmountPaid,
                 Remaining = r.RemainingBalance,
                 Discount = r.Discount,
-                Method = NormalizeMethod(r.PaymentMethod)
+                Method = PaymentMethodNames.ForDisplay(r.PaymentMethod)
             })
             .ToList();
 
@@ -413,13 +416,13 @@ public class ReportsController : ControllerBase
         return new ReportResultDto
         {
             Title = "Sales by Product",
-            ChartTitle = "Top 8 products by revenue",
+            ChartTitle = "Top 8 products by gross sales (before discounts)",
             ChartKind = "bar",
             ChartIsMoney = true,
             ChartPoints = rows.Take(8).Select(r => new ReportPointDto { Label = r.Name, Value = r.Revenue }).ToList(),
             Columns = new List<ReportColumnDto>
             {
-                Col("Product"), Col("Quantity Sold", true, true), Col("Revenue", true, true), Col("Share", true)
+                Col("Product"), Col("Quantity Sold", true, true), Col("Gross sales (before discounts)", true, true), Col("Share", true)
             },
             Rows = rows.Select(r => new List<string>
             {
@@ -428,7 +431,7 @@ public class ReportsController : ControllerBase
                 Money(r.Revenue),
                 (total > 0 ? (double)(r.Revenue / total) * 100 : 0).ToString("0.#", Inv) + "%"
             }).ToList(),
-            Note = "Revenue is the total of the item lines, before any points discount."
+            Note = "Gross sales are the item lines before points or manual discounts, so they can add up to more than Total Sales."
         };
     }
 
@@ -622,18 +625,7 @@ public class ReportsController : ControllerBase
     private static ReportColumnDto Col(string header, bool right = false, bool numeric = false) =>
         new() { Header = header, RightAligned = right, Numeric = numeric };
 
-    private static DateTime ToLocal(DateTime utc) =>
-        DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
-
-    private static string NormalizeMethod(string? method)
-    {
-        string m = (method ?? string.Empty).Trim();
-
-        if (m.Length == 0) return "Cash";
-        if (m.Equals("Maya", StringComparison.OrdinalIgnoreCase)) return "PayMaya";
-
-        return m;
-    }
+    private static DateTime ToLocal(DateTime utc) => ShopClock.ToLocal(utc);
 
     private static string Money(decimal value) =>
         "\u20B1" + value.ToString("N2", Inv);

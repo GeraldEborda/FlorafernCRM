@@ -161,6 +161,9 @@ public class LoyaltyController : ControllerBase
         _db.LoyaltyRewards.Add(reward);
         await _db.SaveChangesAsync();
 
+        await _audit.LogAsync(AuditActions.RewardCreated,
+            $"Added reward '{reward.Name}' for {reward.PointsRequired:N0} points.", "Reward", reward.LoyaltyRewardId);
+
         return Ok(ToDto(reward));
     }
 
@@ -181,11 +184,20 @@ public class LoyaltyController : ControllerBase
         if (reward == null)
             return NotFound(new { message = "Reward not found." });
 
+        var before = (reward.Name, reward.PointsRequired);
+
         reward.Name = request.Name!.Trim();
         reward.PointsRequired = request.PointsRequired;
         reward.Description = (request.Description ?? string.Empty).Trim();
 
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.RewardUpdated,
+            $"Edited reward '{before.Name}' ({before.PointsRequired:N0} points)" +
+            (before.Name != reward.Name || before.PointsRequired != reward.PointsRequired
+                ? $" → '{reward.Name}' ({reward.PointsRequired:N0} points)."
+                : "."),
+            "Reward", id);
 
         return Ok(ToDto(reward));
     }

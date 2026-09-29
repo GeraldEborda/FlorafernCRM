@@ -1,4 +1,6 @@
-﻿using CRMFlorafern.api.Security;
+﻿using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -24,10 +26,12 @@ public class NotificationsController : ControllerBase
     private const int OverdueAfterDays = 14;
 
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public NotificationsController(CrmDbContext db)
+    public NotificationsController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     // =============================================================
@@ -123,6 +127,15 @@ public class NotificationsController : ControllerBase
 
         await _db.SaveChangesAsync();
 
+        if (pending.Count > 0)
+        {
+            int skipped = candidates.Count - pending.Count;
+
+            await _audit.LogAsync(AuditActions.RemindersSent,
+                $"Sent all pending reminders: {pending.Count:N0} sent" +
+                (skipped > 0 ? $", {skipped:N0} skipped (Remind off or no consent)." : "."));
+        }
+
         return Ok(new { count = pending.Count, skipped = candidates.Count - pending.Count });
     }
 
@@ -132,7 +145,7 @@ public class NotificationsController : ControllerBase
 
     private async Task SyncAsync()
     {
-        DateTime today = DateTime.Today;
+        DateTime today = ShopClock.Today;   // local (Manila) day
         DateTime nowUtc = DateTime.UtcNow;
 
         var remindable = ReminderHelpers.RemindableOccasionIds(_db);

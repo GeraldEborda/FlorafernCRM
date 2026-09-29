@@ -1,9 +1,11 @@
 using System.Text.RegularExpressions;
 using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Validation;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Security;
 using Microsoft.AspNetCore.Mvc;
@@ -366,7 +368,10 @@ public partial class AdminController : ControllerBase
     public async Task<ActionResult<PlatformBiDto>> GetPlatformBi()
     {
         DateTime now = DateTime.UtcNow;
-        DateTime firstMonth = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-11);
+
+        // The last 12 local (Manila) months; firstMonth is the UTC moment the first one began.
+        DateTime firstMonthLocal = ShopClock.MonthStart(11);
+        DateTime firstMonth = ShopClock.ToUtc(firstMonthLocal);
 
         var tenants = await _db.Tenants.AsNoTracking().ToListAsync();
 
@@ -379,12 +384,16 @@ public partial class AdminController : ControllerBase
             .Select(g => new { TenantId = g.Key, Total = g.Sum(s => s.TotalAmount), Count = g.Count() })
             .ToListAsync();
 
-        var salesPerMonth = await _db.SalesTransactions.IgnoreQueryFilters()
-            .NotVoided()
-            .Where(s => s.TransactionDate >= firstMonth)
-            .GroupBy(s => new { s.TransactionDate.Year, s.TransactionDate.Month })
+        // Grouped by local month in memory (SQL would group by the UTC month).
+        var salesPerMonth = (await _db.SalesTransactions.IgnoreQueryFilters()
+                .NotVoided()
+                .Where(s => s.TransactionDate >= firstMonth)
+                .Select(s => new { s.TransactionDate, s.TotalAmount })
+                .ToListAsync())
+            .Select(s => new { Local = ShopClock.ToLocal(s.TransactionDate), s.TotalAmount })
+            .GroupBy(s => new { s.Local.Year, s.Local.Month })
             .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(s => s.TotalAmount) })
-            .ToListAsync();
+            .ToList();
 
         var dto = new PlatformBiDto
         {
@@ -419,13 +428,17 @@ public partial class AdminController : ControllerBase
 
         for (int i = 0; i < 12; i++)
         {
-            DateTime month = firstMonth.AddMonths(i);
+            DateTime month = firstMonthLocal.AddMonths(i);
 
             dto.Monthly.Add(new MonthlyPlatformPointDto
             {
                 Month = month,
                 Sales = salesPerMonth.FirstOrDefault(m => m.Year == month.Year && m.Month == month.Month)?.Total ?? 0m,
-                NewTenants = tenants.Count(t => t.CreatedAt.Year == month.Year && t.CreatedAt.Month == month.Month)
+                NewTenants = tenants.Count(t =>
+                {
+                    DateTime created = ShopClock.ToLocal(t.CreatedAt);
+                    return created.Year == month.Year && created.Month == month.Month;
+                })
             });
         }
 
@@ -496,20 +509,12 @@ public partial class AdminController : ControllerBase
         if (r.SubscriptionEndDate is DateTime end && end <= DateTime.UtcNow)
             return "The subscription end date must be in the future.";
 
-        if (string.IsNullOrWhiteSpace(r.OwnerFirstName))
-            return "The owner's first name is required.";
+        // The Owner is a user like any staff account (the shop's email and number become theirs).
+        if (DetailRules.UserDetails(r.OwnerFirstName, r.OwnerLastName, r.ContactEmail, r.ContactNumber) is string ownerError)
+            return "Owner: " + ownerError;
 
-        if (r.OwnerFirstName.Trim().Length > 100)
-            return "The owner's first name must be 100 characters or fewer.";
-
-        if ((r.OwnerLastName ?? string.Empty).Trim().Length > 100)
-            return "The owner's last name must be 100 characters or fewer.";
-
-        if (string.IsNullOrWhiteSpace(r.OwnerUsername))
-            return "The owner's username is required.";
-
-        if (r.OwnerUsername.Trim().Length > 100)
-            return "The owner's username must be 100 characters or fewer.";
+        if (DetailRules.Username(r.OwnerUsername) is string usernameError)
+            return "Owner: " + usernameError;
 
         if ((r.OwnerPassword ?? string.Empty).Length < 8)
             return "The owner's password must be at least 8 characters.";
@@ -527,8 +532,8 @@ public partial class AdminController : ControllerBase
         if ((name ?? string.Empty).Trim().Length > 150)
             return "Shop name must be 150 characters or fewer.";
 
-        if ((email ?? string.Empty).Trim().Length > 200)
-            return "Email must be 200 characters or fewer.";
+        if (DetailRules.Email(email, maxLength: 200) is string emailError)
+            return emailError;
 
         if ((contactNumber ?? string.Empty).Trim().Length > 30)
             return "Contact number must be 30 characters or fewer.";

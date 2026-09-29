@@ -1,5 +1,7 @@
-﻿using CRMFlorafern.api.Messaging;
+﻿using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Messaging;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -21,10 +23,12 @@ namespace CRMFlorafern.api.Controllers;
 public class OccasionsController : ControllerBase
 {
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public OccasionsController(CrmDbContext db)
+    public OccasionsController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     // =============================================================
@@ -34,7 +38,7 @@ public class OccasionsController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<List<OccasionReminderDto>>> GetAll()
     {
-        DateTime today = DateTime.Today;
+        DateTime today = ShopClock.Today;   // local (Manila) day
 
         var rows = await (
             from o in _db.CustomerOccasions.AsNoTracking()
@@ -144,7 +148,7 @@ public class OccasionsController : ControllerBase
         if (!consent)
             return BadRequest(new { message = $"{name} has not agreed to receive marketing messages." });
 
-        DateTime today = DateTime.Today;
+        DateTime today = ShopClock.Today;   // local (Manila) day
         DateTime next = ReminderHelpers.NextOccurrence(occasion.OccasionDate, today);
         string key = $"occ:{id}:{next.Year}";
 
@@ -193,6 +197,10 @@ public class OccasionsController : ControllerBase
             : null;
 
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.RemindersSent,
+            $"Sent a {ReminderText.OccasionWord(occasion.OccasionType)} reminder to {name} ({next:MMM d}).",
+            "Customer", customer.CustomerId);
 
         return Ok(ReminderHelpers.ToDto(existing));
     }

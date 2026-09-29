@@ -1,4 +1,6 @@
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Staff;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -21,11 +23,13 @@ public class BranchesController : ControllerBase
 {
     private readonly CrmDbContext _db;
     private readonly ITenantContext _tenant;
+    private readonly AuditLogger _audit;
 
-    public BranchesController(CrmDbContext db, ITenantContext tenant)
+    public BranchesController(CrmDbContext db, ITenantContext tenant, AuditLogger audit)
     {
         _db = db;
         _tenant = tenant;
+        _audit = audit;
     }
 
     // =============================================================
@@ -81,6 +85,8 @@ public class BranchesController : ControllerBase
         _db.Branches.Add(branch);
         await _db.SaveChangesAsync();
 
+        await _audit.LogAsync(AuditActions.BranchCreated, $"Added {branch.Name}.", "Branch", branch.BranchId);
+
         return CreatedAtAction(nameof(GetBranches), null, ToDto(branch, 0));
     }
 
@@ -104,11 +110,16 @@ public class BranchesController : ControllerBase
         if (await _db.Branches.AnyAsync(b => b.Name == name && b.BranchId != id))
             return Conflict(new { message = $"There is already a branch called \"{name}\"." });
 
+        string oldName = branch.Name;
+
         branch.Name = name;
         branch.Address = request.Address.Trim();
         branch.ContactNumber = request.ContactNumber.Trim();
 
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.BranchUpdated,
+            oldName == name ? $"Edited the details of {name}." : $"Edited {oldName} (now {name}).", "Branch", id);
 
         return Ok(ToDto(branch, await StaffCountAsync(id)));
     }
@@ -142,6 +153,9 @@ public class BranchesController : ControllerBase
 
         branch.IsActive = request.IsActive;
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.BranchStatusChanged,
+            $"{(request.IsActive ? "Activated" : "Deactivated")} {branch.Name}.", "Branch", id);
 
         return Ok(ToDto(branch, staff));
     }
@@ -194,21 +208,16 @@ public class BranchesController : ControllerBase
         if (user.Role == UserRole.Owner && request.BranchId != null)
             return BadRequest(new { message = "Owners always work across all branches." });
 
-        Branch? branch = null;
+        // Same checks, assignment and audit entry as editing the staff member on the Users screen.
+        var (branch, branchError) = await StaffBranches.ResolveAsync(_db, request.BranchId);
+        if (branchError != null)
+            return BadRequest(new { message = branchError });
 
-        if (request.BranchId is int branchId)
-        {
-            branch = await _db.Branches.FirstOrDefaultAsync(b => b.BranchId == branchId);
-
-            if (branch == null)
-                return NotFound(new { message = "Branch not found." });
-
-            if (!branch.IsActive)
-                return BadRequest(new { message = "Staff cannot be assigned to an inactive branch." });
-        }
-
-        user.BranchId = branch?.BranchId;
+        StaffBranches.Assign(user, branch);
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.StaffUpdated,
+            StaffBranches.AuditDetails(user, branch?.Name ?? "All branches"), "User", user.UserId);
 
         return Ok(new StaffBranchDto
         {

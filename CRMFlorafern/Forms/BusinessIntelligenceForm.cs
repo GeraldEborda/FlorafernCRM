@@ -169,7 +169,8 @@ namespace CRMFlorafern
             cardRevenue.Controls.Add(chartRevenue);
 
             AddHeader(cardSegments, "Customer Segments", "Grouped by how recently and how often they buy");
-            AddHeader(cardProducts, "Top Products", "By revenue");
+            // Item lines before points or manual discounts (other revenue figures are after discounts).
+            AddHeader(cardProducts, "Top Products", "Gross sales (before discounts)");
             AddHeader(cardPayments, "Payment Methods", "Share of transactions");
 
             foreach (var card in new[] { cardRevenue, cardSegments, cardProducts, cardPayments })

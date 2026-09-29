@@ -1,6 +1,8 @@
 using CRMFlorafern.api.Analytics;
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Messaging;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -39,10 +41,12 @@ public class CampaignsController : ControllerBase
     };
 
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public CampaignsController(CrmDbContext db)
+    public CampaignsController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     private sealed record Member(int CustomerId, string FirstName, string LastName, string ContactNumber, string Email);
@@ -236,6 +240,11 @@ public class CampaignsController : ControllerBase
         campaign.RecipientCount = recipients.Count;
 
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.CampaignSent,
+            $"Marked campaign '{campaign.Name}' as sent by {campaign.Channel} to {recipients.Count:N0} " +
+            $"customer{(recipients.Count == 1 ? "" : "s")}.", "Campaign", campaign.CampaignId);
+
         return Ok(await ToDtoAsync(campaign));
     }
 
@@ -253,7 +262,7 @@ public class CampaignsController : ControllerBase
 
     private async Task<HashSet<int>> BirthdayCustomerIdsAsync()
     {
-        int month = DateTime.Now.Month;
+        int month = ShopClock.Now.Month;   // local (Manila) month
 
         return (await _db.CustomerOccasions
                 .AsNoTracking()

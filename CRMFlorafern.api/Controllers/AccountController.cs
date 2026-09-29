@@ -1,6 +1,8 @@
-﻿using CRMFlorafern.api.Security;
+﻿using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Validation;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Security;
 using Microsoft.AspNetCore.Mvc;
@@ -23,10 +25,12 @@ public class AccountController : ControllerBase
     private const string TermsEffectiveDate = "October 1, 2025";
 
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public AccountController(CrmDbContext db)
+    public AccountController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     // =============================================================
@@ -61,16 +65,14 @@ public class AccountController : ControllerBase
         string email = (request.Email ?? string.Empty).Trim();
         string contact = (request.ContactNumber ?? string.Empty).Trim();
 
-        if (first.Length == 0) return BadRequest(new { message = "First name is required." });
-        if (first.Length > 100) return BadRequest(new { message = "First name must be 100 characters or fewer." });
-        if (last.Length == 0) return BadRequest(new { message = "Last name is required." });
-        if (last.Length > 100) return BadRequest(new { message = "Last name must be 100 characters or fewer." });
+        // Same rules as staff accounts (DetailRules).
+        if (DetailRules.UserDetails(first, last, email, contact) is string error)
+            return BadRequest(new { message = error });
 
-        if (email.Length > 0 && !email.Contains('@'))
-            return BadRequest(new { message = "Please enter a valid email address." });
-
-        if (contact.Length > 30)
-            return BadRequest(new { message = "Contact number must be 30 characters or fewer." });
+        var changed = new List<string>();
+        if (user.FirstName != first || user.LastName != last) changed.Add("name");
+        if (user.Email != email) changed.Add("email");
+        if (user.ContactNumber != contact) changed.Add("contact number");
 
         user.FirstName = first;
         user.LastName = last;
@@ -78,6 +80,12 @@ public class AccountController : ControllerBase
         user.ContactNumber = contact;
 
         await _db.SaveChangesAsync();
+
+        if (changed.Count > 0)
+        {
+            await _audit.LogAsync(AuditActions.ProfileUpdated,
+                $"{user.FullName} ({user.Username}) updated their own {string.Join(", ", changed)}.", "User", user.UserId);
+        }
 
         return Ok(ToProfile(user));
     }
@@ -122,6 +130,11 @@ public class AccountController : ControllerBase
 
         // Sign out the account everywhere else (other PCs, a stolen token); this window stays signed in.
         SessionStore.RemoveAllForUser(user.UserId, keepToken: Request.Headers["X-Session-Token"].FirstOrDefault());
+
+        // Never the password itself.
+        await _audit.LogAsync(AuditActions.PasswordChanged,
+            $"{user.FullName} ({user.Username}) changed their own password; their other sessions were signed out.",
+            "User", user.UserId);
 
         return NoContent();
     }

@@ -1,3 +1,4 @@
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
@@ -19,10 +20,12 @@ namespace CRMFlorafern.api.Controllers
     public class ProductsController : ControllerBase
     {
         private readonly CrmDbContext _context;
+        private readonly AuditLogger _audit;
 
-        public ProductsController(CrmDbContext context)
+        public ProductsController(CrmDbContext context, AuditLogger audit)
         {
             _context = context;
+            _audit = audit;
         }
 
         [HttpGet]
@@ -73,6 +76,9 @@ namespace CRMFlorafern.api.Controllers
             _context.Products.Add(product);
             await _context.SaveChangesAsync();
 
+            await _audit.LogAsync(AuditActions.ProductCreated,
+                $"Added {product.ProductCode} {product.ProductName} at ₱{product.UnitPrice:N2}.", "Product", product.ProductId);
+
             return CreatedAtAction(nameof(GetProduct), new { id = product.ProductId }, ToDto(product));
         }
 
@@ -93,11 +99,28 @@ namespace CRMFlorafern.api.Controllers
             if (await _context.Products.AnyAsync(p => p.ProductCode == code && p.ProductId != id))
                 return Conflict(new { message = $"The product code \"{code}\" is already used." });
 
+            var before = (product.ProductCode, product.ProductName, product.UnitPrice);
+
             product.ProductCode = code;
             product.ProductName = request.ProductName.Trim();
             product.UnitPrice = request.UnitPrice;
 
             await _context.SaveChangesAsync();
+
+            // A price change gets its own entry (old → new); other edits are "Product edited".
+            if (before.UnitPrice != product.UnitPrice)
+            {
+                await _audit.LogAsync(AuditActions.ProductPriceChanged,
+                    $"{product.ProductCode} {product.ProductName}: ₱{before.UnitPrice:N2} → ₱{product.UnitPrice:N2}.", "Product", id);
+            }
+
+            if (before.ProductCode != product.ProductCode || before.ProductName != product.ProductName)
+            {
+                await _audit.LogAsync(AuditActions.ProductUpdated,
+                    $"Edited {before.ProductCode} {before.ProductName} → {product.ProductCode} {product.ProductName}.",
+                    "Product", id);
+            }
+
             return Ok(ToDto(product));
         }
 

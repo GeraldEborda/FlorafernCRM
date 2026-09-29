@@ -1,9 +1,11 @@
 using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Staff;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.domain.Tenancy;
+using CRMFlorafern.domain.Validation;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Security;
 using CRMFlorafern.infrastructure.Tenancy;
@@ -87,8 +89,8 @@ public class UsersController : ControllerBase
 
         string username = (request.Username ?? string.Empty).Trim();
 
-        if (username.Length < 3 || username.Length > 100 || username.Any(char.IsWhiteSpace))
-            return BadRequest(new { message = "Username must be 3-100 characters with no spaces." });
+        if (DetailRules.Username(username) is string usernameError)
+            return BadRequest(new { message = usernameError });
 
         if ((request.Password ?? string.Empty).Length < 8)
             return BadRequest(new { message = "The password must be at least 8 characters." });
@@ -172,17 +174,13 @@ public class UsersController : ControllerBase
 
             // Shops without branches keep any earlier assignment (it takes effect again after an upgrade).
             if (ShopHasBranches)
-            {
-                user.BranchId = branch?.BranchId;
-                user.Branch = branch;
-            }
+                StaffBranches.Assign(user, branch);
         }
 
         await _db.SaveChangesAsync();
 
         var dto = ToDto(user);
-        await _audit.LogAsync(AuditActions.StaffUpdated,
-            $"Edited {user.FullName} ({user.Username}): {dto.Role}, {dto.BranchName}.", "User", user.UserId);
+        await _audit.LogAsync(AuditActions.StaffUpdated, StaffBranches.AuditDetails(user, dto.BranchName), "User", user.UserId);
 
         return Ok(dto);
     }
@@ -286,42 +284,14 @@ public class UsersController : ControllerBase
     private static UserRole? ParseStaffRole(string? role) =>
         Enum.TryParse(role, ignoreCase: true, out UserRole parsed) && StaffRoles.Contains(parsed) ? parsed : null;
 
-    private static string? ValidateDetails(string? first, string? last, string? email, string? contact)
-    {
-        first = (first ?? string.Empty).Trim();
-        last = (last ?? string.Empty).Trim();
-        email = (email ?? string.Empty).Trim();
-        contact = (contact ?? string.Empty).Trim();
-
-        if (first.Length == 0) return "First name is required.";
-        if (first.Length > 100) return "First name must be 100 characters or fewer.";
-        if (last.Length == 0) return "Last name is required.";
-        if (last.Length > 100) return "Last name must be 100 characters or fewer.";
-        if (email.Length > 200) return "Email must be 200 characters or fewer.";
-        if (email.Length > 0 && !email.Contains('@')) return "Please enter a valid email address.";
-        if (contact.Length > 30) return "Contact number must be 30 characters or fewer.";
-        return null;
-    }
+    private static string? ValidateDetails(string? first, string? last, string? email, string? contact) =>
+        DetailRules.UserDetails(first, last, email, contact);
 
     /// <summary>
     /// The branch a staff member works at. Shops without the Branching feature always get "all branches".
     /// </summary>
-    private async Task<(Branch? Branch, string? Error)> ResolveBranchAsync(int? branchId)
-    {
-        if (branchId is not int id || !ShopHasBranches)
-            return (null, null);
-
-        // Branches are tenant-filtered, so another shop's branch is simply not found.
-        var branch = await _db.Branches.FirstOrDefaultAsync(b => b.BranchId == id);
-
-        if (branch == null)
-            return (null, "Branch not found.");
-
-        if (!branch.IsActive)
-            return (null, $"{branch.Name} is inactive. Choose another branch.");
-
-        return (branch, null);
-    }
+    private async Task<(Branch? Branch, string? Error)> ResolveBranchAsync(int? branchId) =>
+        ShopHasBranches ? await StaffBranches.ResolveAsync(_db, branchId) : (null, null);
 
     private StaffUserDto ToDto(User u) => new()
     {

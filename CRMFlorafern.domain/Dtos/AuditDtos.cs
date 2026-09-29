@@ -19,6 +19,19 @@ public static class AuditActions
     public const string BalancePayment = "BalancePayment";
     public const string BalanceSettled = "BalanceSettled";
     public const string RewardClaimed = "RewardClaimed";
+    public const string RewardCreated = "RewardCreated";
+    public const string RewardUpdated = "RewardUpdated";
+    public const string ProductCreated = "ProductCreated";
+    public const string ProductUpdated = "ProductUpdated";
+    public const string ProductPriceChanged = "ProductPriceChanged";
+    public const string BranchCreated = "BranchCreated";
+    public const string BranchUpdated = "BranchUpdated";
+    public const string BranchStatusChanged = "BranchStatusChanged";
+    public const string CampaignSent = "CampaignSent";
+    public const string RemindersSent = "RemindersSent";
+    public const string FeedbackResolved = "FeedbackResolved";
+    public const string ProfileUpdated = "ProfileUpdated";
+    public const string PasswordChanged = "PasswordChanged";
     public const string StaffCreated = "StaffCreated";
     public const string StaffUpdated = "StaffUpdated";
     public const string StaffStatusChanged = "StaffStatusChanged";
@@ -33,8 +46,10 @@ public static class AuditActions
     public static readonly string[] All =
     {
         Login, LoginFailed, AccountLocked, SaleCreated, SaleVoided, DiscountApproved, DiscountApprovalFailed, CustomerCreated, CustomerUpdated, CustomerStatusChanged, CustomerDeleted,
-        BalancePayment, BalanceSettled, RewardClaimed,
-        StaffCreated, StaffUpdated, StaffStatusChanged, PasswordReset, OwnerPasswordReset,
+        BalancePayment, BalanceSettled, RewardClaimed, RewardCreated, RewardUpdated,
+        ProductCreated, ProductUpdated, ProductPriceChanged, BranchCreated, BranchUpdated, BranchStatusChanged,
+        CampaignSent, RemindersSent, FeedbackResolved,
+        StaffCreated, StaffUpdated, StaffStatusChanged, PasswordReset, OwnerPasswordReset, ProfileUpdated, PasswordChanged,
         ShopCreated, ShopUpdated, ShopStatusChanged, PlanChanged, SubscriptionCancelled
     };
 
@@ -55,6 +70,19 @@ public static class AuditActions
         BalancePayment => "Balance payment recorded",
         BalanceSettled => "Balance settled",
         RewardClaimed => "Reward claimed",
+        RewardCreated => "Reward added",
+        RewardUpdated => "Reward edited",
+        ProductCreated => "Product added",
+        ProductUpdated => "Product edited",
+        ProductPriceChanged => "Product price changed",
+        BranchCreated => "Branch added",
+        BranchUpdated => "Branch edited",
+        BranchStatusChanged => "Branch (de)activated",
+        CampaignSent => "Campaign sent",
+        RemindersSent => "Reminders sent",
+        FeedbackResolved => "Feedback resolved",
+        ProfileUpdated => "Profile updated",
+        PasswordChanged => "Password changed",
         StaffCreated => "Staff account created",
         StaffUpdated => "Staff account edited",
         StaffStatusChanged => "Staff account (de)activated",

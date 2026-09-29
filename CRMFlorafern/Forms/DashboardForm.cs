@@ -179,7 +179,8 @@ namespace CRMFlorafern
 
             // ---- list cards ----
 
-            AddHeader(cardOccasions, "Upcoming Occasions", "Birthdays and anniversaries in the next 90 days");
+            // 90 days (DashboardController.UpcomingOccasionDays); reminders use a 14-day window.
+            AddHeader(cardOccasions, "Occasions in the next 90 days", "Birthdays, anniversaries and other occasions");
             AddHeader(cardTop, "Top Customers", "By total spent");
             AddHeader(cardRecent, "Recent Transactions", "Latest sales");
 

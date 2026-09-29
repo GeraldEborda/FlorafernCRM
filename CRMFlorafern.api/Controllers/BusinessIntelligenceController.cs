@@ -1,7 +1,9 @@
 ﻿using System.Globalization;
 using CRMFlorafern.api.Analytics;
 using CRMFlorafern.api.Messaging;
+using CRMFlorafern.api.Sales;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -66,7 +68,10 @@ public class BusinessIntelligenceController : ControllerBase
     public async Task<ActionResult<BiSummaryDto>> GetSummary([FromQuery] int? branchId)
     {
         DateTime now = DateTime.UtcNow;
-        DateTime windowStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-11);
+
+        // The last 12 local (Manila) months; windowStart is the UTC moment the first one began.
+        DateTime windowStartLocal = ShopClock.MonthStart(11);
+        DateTime windowStart = ShopClock.ToUtc(windowStartLocal);
 
         // ---------------------------------------------------------
         // raw data (a few hundred rows - fine to analyse in memory)
@@ -94,7 +99,7 @@ public class BusinessIntelligenceController : ControllerBase
                 Date = s.TransactionDate,
                 Total = s.TotalAmount,
                 Remaining = s.RemainingBalance,
-                Method = NormalizeMethod(s.PaymentMethod)
+                Method = PaymentMethods.ForDisplay(s.PaymentMethod)
             })
             .ToList();
 
@@ -174,8 +179,14 @@ public class BusinessIntelligenceController : ControllerBase
 
         for (int i = 0; i < 12; i++)
         {
-            DateTime m = windowStart.AddMonths(i);
-            var inMonth = windowSales.Where(s => s.Date.Year == m.Year && s.Date.Month == m.Month).ToList();
+            DateTime m = windowStartLocal.AddMonths(i);
+            var inMonth = windowSales
+                .Where(s =>
+                {
+                    DateTime local = ShopClock.ToLocal(s.Date);
+                    return local.Year == m.Year && local.Month == m.Month;
+                })
+                .ToList();
 
             monthly.Add(new BiMonthDto
             {
@@ -382,15 +393,15 @@ public class BusinessIntelligenceController : ControllerBase
             .Select(o => new { o.CustomerId, o.OccasionType, o.PersonAssociated, o.OccasionDate })
             .ToListAsync();
 
-        DateTime today = now.Date;
+        DateTime today = ShopClock.Today;
 
         var upcoming = occasions
             .Select(o =>
             {
-                DateTime next = NextOccurrence(o.OccasionDate, today);
+                DateTime next = ReminderHelpers.NextOccurrence(o.OccasionDate, today);
                 return new { Row = o, Next = next, Days = (next - today).Days };
             })
-            .Where(x => x.Days <= 14)
+            .Where(x => x.Days <= ReminderHelpers.ReminderWindowDays)
             .OrderBy(x => x.Days)
             .ToList();
 
@@ -534,7 +545,7 @@ public class BusinessIntelligenceController : ControllerBase
 
         var result = new BiSummaryDto
         {
-            PeriodLabel = $"{windowStart:MMM yyyy} - {now:MMM yyyy}",
+            PeriodLabel = $"{windowStartLocal:MMM yyyy} - {ShopClock.Now:MMM yyyy}",
             TotalTransactions = sales.Count,
             TotalRevenue = revenue,
             Orders = orders,
@@ -561,31 +572,6 @@ public class BusinessIntelligenceController : ControllerBase
     // =============================================================
 
 
-    private static string NormalizeMethod(string? method)
-    {
-        string m = (method ?? string.Empty).Trim();
-
-        if (m.Length == 0) return "Cash";
-        if (m.Equals("Maya", StringComparison.OrdinalIgnoreCase)) return "PayMaya";
-
-        return m;
-    }
-
     private static string Peso(decimal value) =>
         "\u20B1" + value.ToString("N2", CultureInfo.InvariantCulture);
-
-    private static DateTime NextOccurrence(DateTime date, DateTime today)
-    {
-        int day = Math.Min(date.Day, DateTime.DaysInMonth(today.Year, date.Month));
-        var next = new DateTime(today.Year, date.Month, day);
-
-        if (next < today)
-        {
-            int year = today.Year + 1;
-            day = Math.Min(date.Day, DateTime.DaysInMonth(year, date.Month));
-            next = new DateTime(year, date.Month, day);
-        }
-
-        return next;
-    }
 }

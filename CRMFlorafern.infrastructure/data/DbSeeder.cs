@@ -262,7 +262,7 @@ public static class DbSeeder
                 "and restart the API to create one.");
         }
 
-        if (username.Length < 3 || username.Length > 100 || username.Any(char.IsWhiteSpace))
+        if (CRMFlorafern.domain.Validation.DetailRules.Username(username) != null)
             return (false, "SeedAdmin:Username must be 3-100 characters with no spaces. No Super Admin was created.");
 
         if (password.Length < 8)

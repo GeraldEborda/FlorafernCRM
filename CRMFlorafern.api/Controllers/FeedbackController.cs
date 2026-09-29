@@ -1,4 +1,5 @@
-﻿using CRMFlorafern.api.Security;
+﻿using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -22,10 +23,12 @@ public class FeedbackController : ControllerBase
     private static readonly string[] Statuses = { "Open", "In Progress", "Resolved" };
 
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public FeedbackController(CrmDbContext db)
+    public FeedbackController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     // =============================================================
@@ -162,6 +165,8 @@ public class FeedbackController : ControllerBase
         if (resolution != null && resolution.Length > 1000)
             return BadRequest(new { message = "The resolution note must be 1000 characters or fewer." });
 
+        bool resolvedNow = match == "Resolved" && entry.Status != "Resolved";
+
         entry.Status = match;
         entry.Resolution = resolution ?? entry.Resolution;
 
@@ -177,6 +182,13 @@ public class FeedbackController : ControllerBase
         }
 
         await _db.SaveChangesAsync();
+
+        if (resolvedNow)
+        {
+            await _audit.LogAsync(AuditActions.FeedbackResolved,
+                $"Resolved {entry.Type.ToLowerInvariant()} \"{entry.Subject}\" from {entry.ContactName}: {entry.Resolution}",
+                "Feedback", entry.FeedbackId);
+        }
 
         return NoContent();
     }

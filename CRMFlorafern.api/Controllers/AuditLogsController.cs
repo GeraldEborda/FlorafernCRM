@@ -1,4 +1,5 @@
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -92,13 +93,13 @@ public class AuditLogsController : ControllerBase
 
         if (from is DateTime f)
         {
-            DateTime fromUtc = DateTime.SpecifyKind(f.Date, DateTimeKind.Local).ToUniversalTime();
+            DateTime fromUtc = ShopClock.ToUtc(f.Date);
             query = query.Where(a => a.CreatedAt >= fromUtc);
         }
 
         if (to is DateTime end)
         {
-            DateTime toUtc = DateTime.SpecifyKind(end.Date.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+            DateTime toUtc = ShopClock.ToUtc(end.Date.AddDays(1));
             query = query.Where(a => a.CreatedAt < toUtc);
         }
 

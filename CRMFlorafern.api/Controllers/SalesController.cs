@@ -1,5 +1,7 @@
 ﻿using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
+using PaymentMethodNames = CRMFlorafern.api.Sales.PaymentMethods;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -20,8 +22,6 @@ namespace CRMFlorafern.api.Controllers
     [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
     public class SalesController : ControllerBase
     {
-        private static readonly string[] PaymentMethods = { "Cash", "GCash", "PayMaya", "Card" };
-
         private readonly CrmDbContext _context;
         private readonly ITenantContext _tenant;
         private readonly AuditLogger _audit;
@@ -147,7 +147,7 @@ namespace CRMFlorafern.api.Controllers
             if (request.Items.Any(i => i.Quantity <= 0 || i.Quantity > 999))
                 return Bad("Quantity must be between 1 and 999.");
 
-            string? method = NormalizeMethod(request.PaymentMethod);
+            string? method = PaymentMethodNames.Normalize(request.PaymentMethod);
             if (method == null)
                 return Bad("Choose a payment method: Cash, GCash, PayMaya or Card.");
 
@@ -562,16 +562,16 @@ namespace CRMFlorafern.api.Controllers
         {
             var query = _context.SalesTransactions.InBranch(BranchScope.Resolve(_tenant, f.BranchId));
 
-            // Dates are stored in UTC; the filter is in the shop's local days.
+            // Dates are stored in UTC; the filter is in the shop's local (Manila) days.
             if (f.From is DateTime from)
             {
-                DateTime fromUtc = DateTime.SpecifyKind(from.Date, DateTimeKind.Local).ToUniversalTime();
+                DateTime fromUtc = ShopClock.ToUtc(from.Date);
                 query = query.Where(s => s.TransactionDate >= fromUtc);
             }
 
             if (f.To is DateTime to)
             {
-                DateTime toUtc = DateTime.SpecifyKind(to.Date.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+                DateTime toUtc = ShopClock.ToUtc(to.Date.AddDays(1));
                 query = query.Where(s => s.TransactionDate < toUtc);
             }
 
@@ -595,17 +595,6 @@ namespace CRMFlorafern.api.Controllers
             }
 
             return query;
-        }
-
-        private static string? NormalizeMethod(string? method)
-        {
-            string m = (method ?? string.Empty).Trim();
-
-            if (m.Equals("Maya", StringComparison.OrdinalIgnoreCase))
-                return "PayMaya";
-
-            return PaymentMethods.FirstOrDefault(
-                x => x.Equals(m, StringComparison.OrdinalIgnoreCase));
         }
 
         private async Task<Dictionary<int, string>> LoadCustomerNamesAsync(IEnumerable<int> customerIds)

@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -19,6 +20,12 @@ namespace CRMFlorafern.api.Controllers;
 [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
 public class DashboardController : ControllerBase
 {
+    /// <summary>
+    /// The Dashboard's "Occasions in the next 90 days" card looks further ahead than reminders do
+    /// (ReminderHelpers.ReminderWindowDays, 14 days), to help plan stock and campaigns.
+    /// </summary>
+    public const int UpcomingOccasionDays = 90;
+
     private readonly CrmDbContext _db;
     private readonly ITenantContext _tenant;
 
@@ -34,14 +41,15 @@ public class DashboardController : ControllerBase
     {
         var sales = _db.SalesTransactions.NotVoided().InBranch(BranchScope.Resolve(_tenant, branchId));
 
-        DateTime now = DateTime.Now;
+        // Local (Manila) days and months, whatever the server's time zone.
+        DateTime now = ShopClock.Now;
         DateTime today = now.Date;
-        DateTime monthStart = new(now.Year, now.Month, 1);
-        DateTime firstMonth = monthStart.AddMonths(-5);
+        DateTime monthStart = ShopClock.MonthStart();
+        DateTime firstMonth = ShopClock.MonthStart(5);
 
         // Dates are stored in UTC, so convert the local boundaries once.
-        DateTime sinceUtc = firstMonth.ToUniversalTime();
-        DateTime monthStartUtc = monthStart.ToUniversalTime();
+        DateTime sinceUtc = ShopClock.ToUtc(firstMonth);
+        DateTime monthStartUtc = ShopClock.ToUtc(monthStart);
 
         // ---------------- customers ----------------
 
@@ -139,10 +147,10 @@ public class DashboardController : ControllerBase
         var upcomingAll = occasionRows
             .Select(o =>
             {
-                DateTime next = NextOccurrence(o.OccasionDate, today);
+                DateTime next = ReminderHelpers.NextOccurrence(o.OccasionDate, today);
                 return new { Row = o, Next = next, Days = (next - today).Days };
             })
-            .Where(x => x.Days <= 90)
+            .Where(x => x.Days <= UpcomingOccasionDays)
             .OrderBy(x => x.Days)
             .ToList();
 
@@ -221,22 +229,5 @@ public class DashboardController : ControllerBase
         return Ok(result);
     }
 
-    private static DateTime ToLocal(DateTime utc) =>
-        DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
-
-    /// <summary>Next time a yearly occasion (birthday, anniversary) happens, from today on.</summary>
-    private static DateTime NextOccurrence(DateTime date, DateTime today)
-    {
-        int day = Math.Min(date.Day, DateTime.DaysInMonth(today.Year, date.Month));
-        var next = new DateTime(today.Year, date.Month, day);
-
-        if (next < today)
-        {
-            int year = today.Year + 1;
-            day = Math.Min(date.Day, DateTime.DaysInMonth(year, date.Month));
-            next = new DateTime(year, date.Month, day);
-        }
-
-        return next;
-    }
+    private static DateTime ToLocal(DateTime utc) => ShopClock.ToLocal(utc);
 }
