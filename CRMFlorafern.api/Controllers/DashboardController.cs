@@ -52,7 +52,8 @@ public class DashboardController : ControllerBase
         decimal outstanding = await _db.Customers
             .SumAsync(c => (decimal?)c.OutstandingBalance) ?? 0m;
 
-        long points = await _db.Customers
+        // Points customers hold right now (not points ever issued: redemptions lower it).
+        long pointsBalance = await _db.Customers
             .SumAsync(c => (long?)c.LoyaltyPoints) ?? 0L;
 
         // ---------------- sales (last 6 months) ----------------
@@ -128,8 +129,10 @@ public class DashboardController : ControllerBase
 
         // ---------------- occasions ----------------
 
+        // Active customers only, like the Occasions screen.
         var occasionRows = await _db.CustomerOccasions
             .AsNoTracking()
+            .Where(o => o.Customer != null && o.Customer.IsActive)
             .Select(o => new { o.CustomerId, o.OccasionType, o.PersonAssociated, o.OccasionDate })
             .ToListAsync();
 
@@ -176,7 +179,7 @@ public class DashboardController : ControllerBase
             MonthlySales = monthlySales,
             MonthLabel = now.ToString("MMM yyyy", CultureInfo.InvariantCulture),
             OutstandingBalances = outstanding,
-            LoyaltyPointsIssued = points,
+            PointsBalance = pointsBalance,
             UpcomingOccasionsCount = upcomingAll.Count,
             NewCustomerMix = newMix,
             ReturningCustomerMix = returning,

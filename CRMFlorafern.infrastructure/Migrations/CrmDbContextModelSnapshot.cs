@@ -569,7 +569,9 @@ namespace CRMFlorafern.infrastructure.Migrations
 
                     b.HasKey("NotificationId");
 
-                    b.HasIndex("TenantId", "DedupeKey");
+                    b.HasIndex("TenantId", "DedupeKey")
+                        .IsUnique()
+                        .HasFilter("[DedupeKey] IS NOT NULL");
 
                     b.ToTable("Notifications");
                 });

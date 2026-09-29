@@ -301,7 +301,10 @@ namespace CRMFlorafern.infrastructure.data
                 entity.Property(x => x.Status).HasMaxLength(20).IsRequired();
                 entity.Property(x => x.DedupeKey).HasMaxLength(100);
 
-                entity.HasIndex(x => new { x.TenantId, x.DedupeKey });
+                // One notification per event per shop, even when two requests sync at the same moment.
+                entity.HasIndex(x => new { x.TenantId, x.DedupeKey })
+                    .IsUnique()
+                    .HasFilter("[DedupeKey] IS NOT NULL");
             });
 
 

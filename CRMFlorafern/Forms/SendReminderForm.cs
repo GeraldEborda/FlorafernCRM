@@ -34,19 +34,10 @@ namespace CRMFlorafern
         private static string DaysText(int days) =>
             days <= 0 ? "today" : days == 1 ? "tomorrow" : $"in {days} days";
 
-        private string DefaultMessage()
-        {
-            string first = _occasion.CustomerName.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
-
-            if (_occasion.IsAnniversary)
-            {
-                return $"Hi {first}! Wishing you a happy anniversary from all of us at Florafern. " +
-                       "We can prepare a special arrangement for the day - order 3 days ahead for guaranteed delivery.";
-            }
-
-            return $"Hi {first}! Happy early birthday from all of us at Florafern. " +
-                   "Order a fresh bouquet 3 days ahead and we will deliver it on the day.";
-        }
+        /// <summary>Same wording as the API (shared): names the person when the occasion is someone else's.</summary>
+        private string DefaultMessage() =>
+            CRMFlorafern.domain.Occasions.ReminderText.DefaultMessage(
+                _occasion.CustomerName, _occasion.PersonAssociated, _occasion.OccasionType, _occasion.NextDate);
 
         private void BuildUi()
         {

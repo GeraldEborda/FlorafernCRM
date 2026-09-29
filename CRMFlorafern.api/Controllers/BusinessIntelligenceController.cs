@@ -215,16 +215,21 @@ public class BusinessIntelligenceController : ControllerBase
         // top products + payment mix
         // ---------------------------------------------------------
 
-        var productRows = await _db.SalesDetails
+        // The lines of the same sales as above (selected branch, not voided), as Reports' Sales by product does.
+        var scopedSales = _db.SalesTransactions
             .NotVoided()
-            .AsNoTracking()
-            .GroupBy(d => d.ProductId)
-            .Select(g => new
-            {
-                ProductId = g.Key,
-                Quantity = g.Sum(d => d.Quantity),
-                Revenue = g.Sum(d => d.Subtotal)
-            })
+            .InBranch(BranchScope.Resolve(_tenant, branchId));
+
+        var productRows = await (
+                from d in _db.SalesDetails.AsNoTracking()
+                join s in scopedSales on d.SalesTransactionId equals s.SalesTransactionId
+                group d by d.ProductId into g
+                select new
+                {
+                    ProductId = g.Key,
+                    Quantity = g.Sum(d => d.Quantity),
+                    Revenue = g.Sum(d => d.Subtotal)
+                })
             .OrderByDescending(x => x.Revenue)
             .Take(8)
             .ToListAsync();

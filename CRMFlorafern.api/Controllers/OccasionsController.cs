@@ -2,6 +2,7 @@
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Occasions;
 using CRMFlorafern.infrastructure.data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -154,7 +155,7 @@ public class OccasionsController : ControllerBase
         string message = (request?.Message ?? string.Empty).Trim();
 
         if (message.Length == 0)
-            message = ReminderHelpers.DefaultMessage(customer.FirstName, occasion.OccasionType);
+            message = ReminderHelpers.DefaultMessage(name, occasion.PersonAssociated, occasion.OccasionType, next);
 
         if (message.Length > 500)
             return BadRequest(new { message = "The message must be 500 characters or fewer." });
@@ -167,7 +168,7 @@ public class OccasionsController : ControllerBase
             existing = new Notification
             {
                 Type = type,
-                Title = $"Upcoming {type}",
+                Title = ReminderHelpers.NotificationTitle(type),
                 CustomerId = customer.CustomerId,
                 CustomerOccasionId = occasion.CustomerOccasionId,
                 DedupeKey = key,
@@ -234,39 +235,29 @@ internal static class ReminderHelpers
         return next;
     }
 
+    /// <summary>Notification types of occasion reminders (an occasion of type "Other" is an "Occasion").</summary>
+    public static readonly string[] OccasionNotificationTypes = { "Birthday", "Anniversary", "Occasion" };
+
     public static string NotificationType(string occasionType)
     {
         if (string.Equals(occasionType, "Birthday", StringComparison.OrdinalIgnoreCase)) return "Birthday";
         if (string.Equals(occasionType, "Anniversary", StringComparison.OrdinalIgnoreCase)) return "Anniversary";
-        return "System";
+        return "Occasion";
     }
+
+    /// <summary>"Upcoming Birthday", "Upcoming Anniversary", "Upcoming occasion".</summary>
+    public static string NotificationTitle(string notificationType) =>
+        notificationType == "Occasion" ? "Upcoming occasion" : $"Upcoming {notificationType}";
 
     public static string DaysText(int days) =>
         days <= 0 ? "today" : days == 1 ? "tomorrow" : $"{days} days away";
 
     public static string DescribeOccasion(
-        string customerName, string? person, string occasionType, DateTime next, int days)
-    {
-        if (string.Equals(occasionType, "Anniversary", StringComparison.OrdinalIgnoreCase))
-        {
-            string who = string.IsNullOrWhiteSpace(person) ? customerName : person.Trim();
-            return $"{who} anniversary on {next:MMMM d} ({DaysText(days)}).";
-        }
+        string customerName, string? person, string occasionType, DateTime next, int days) =>
+        ReminderText.Describe(customerName, person, occasionType, next, DaysText(days));
 
-        return $"{customerName} has a {occasionType.ToLowerInvariant()} on {next:MMMM d} ({DaysText(days)}).";
-    }
-
-    public static string DefaultMessage(string firstName, string occasionType)
-    {
-        if (string.Equals(occasionType, "Anniversary", StringComparison.OrdinalIgnoreCase))
-        {
-            return $"Hi {firstName}! Wishing you a happy anniversary from all of us at Florafern. " +
-                   "We can prepare a special arrangement for the day - order 3 days ahead for guaranteed delivery.";
-        }
-
-        return $"Hi {firstName}! Happy early birthday from all of us at Florafern. " +
-               "Order a fresh bouquet 3 days ahead and we will deliver it on the day.";
-    }
+    public static string DefaultMessage(string customerName, string? person, string occasionType, DateTime next) =>
+        ReminderText.DefaultMessage(customerName, person, occasionType, next);
 
     public static NotificationDto ToDto(Notification n) => new()
     {

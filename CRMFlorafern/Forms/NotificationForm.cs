@@ -223,7 +223,7 @@ namespace CRMFlorafern
                     DateText = item.SentAt.HasValue && item.Status == "sent"
                         ? $"Sent {item.SentAt.Value.ToLocalTime():yyyy-MM-dd h:mm tt}"
                         : item.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd"),
-                    Status = (item.Type is "Birthday" or "Anniversary" or "Balance") ? item.Status : string.Empty,
+                    Status = (item.Type is "Birthday" or "Anniversary" or "Occasion" or "Balance") ? item.Status : string.Empty,
                     Unread = !item.IsRead,
                     CanView = item.CustomerId.HasValue,
                     Height = RowHeight
@@ -317,7 +317,7 @@ namespace CRMFlorafern
                 return;
 
             int pending = _all.Count(n =>
-                n.Status == "pending" && (n.Type == "Birthday" || n.Type == "Anniversary"));
+                n.Status == "pending" && (n.Type is "Birthday" or "Anniversary" or "Occasion"));
 
             if (pending == 0)
             {

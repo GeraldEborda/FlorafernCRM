@@ -139,7 +139,7 @@ namespace CRMFlorafern
                 (IconKind.Receipt, pink, "Today's Sales"),
                 (IconKind.Trend, blue, "Monthly Sales"),
                 (IconKind.Card, amber, "Outstanding Balances"),
-                (IconKind.Star, violet, "Loyalty Points Issued"),
+                (IconKind.Star, violet, "Points Balance"),
                 (IconKind.Calendar, rose, "Upcoming Occasions"),
                 (IconKind.UserPlus, teal, "New Customers")
             };
@@ -351,7 +351,7 @@ namespace CRMFlorafern
             _tiles[2].SetValues(FloraTheme.Money(d.TodaysSales), "Today's Sales");
             _tiles[3].SetValues(FloraTheme.Money(d.MonthlySales), "Monthly Sales", d.MonthLabel);
             _tiles[4].SetValues(FloraTheme.Money(d.OutstandingBalances), "Outstanding Balances");
-            _tiles[5].SetValues(d.LoyaltyPointsIssued.ToString("N0"), "Loyalty Points Issued");
+            _tiles[5].SetValues(d.PointsBalance.ToString("N0"), "Points Balance");
             _tiles[6].SetValues(d.UpcomingOccasionsCount.ToString("N0"), "Upcoming Occasions", "Next 90 days");
             _tiles[7].SetValues(d.NewCustomersThisMonth.ToString("N0"), "New Customers", "This month");
 

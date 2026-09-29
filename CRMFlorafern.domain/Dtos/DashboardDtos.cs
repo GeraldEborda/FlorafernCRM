@@ -17,7 +17,8 @@ public class DashboardSummaryDto
     public string MonthLabel { get; set; } = string.Empty;
 
     public decimal OutstandingBalances { get; set; }
-    public long LoyaltyPointsIssued { get; set; }
+    /// <summary>Loyalty points customers hold right now (the sum of current balances, not points ever issued).</summary>
+    public long PointsBalance { get; set; }
 
     public int UpcomingOccasionsCount { get; set; }
 

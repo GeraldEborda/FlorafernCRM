@@ -174,6 +174,9 @@ public partial class AdminController : ControllerBase
         if (string.IsNullOrWhiteSpace(request?.Name))
             return BadRequest(new { message = "Shop name is required." });
 
+        if (ValidateShopDetails(request.Name, request.ContactEmail, request.ContactNumber, request.Address) is string error)
+            return BadRequest(new { message = error });
+
         var tenant = await _db.Tenants.FirstOrDefaultAsync(t => t.TenantId == id);
         if (tenant == null)
             return NotFound(new { message = "Shop not found." });
@@ -478,6 +481,12 @@ public partial class AdminController : ControllerBase
         if (!SlugPattern().IsMatch((r.Slug ?? string.Empty).Trim().ToLowerInvariant()))
             return "Shop code may only use letters, numbers and single dashes, e.g. \"bloom-davao\".";
 
+        if (r.Slug!.Trim().Length > 60)
+            return "Shop code must be 60 characters or fewer.";
+
+        if (ValidateShopDetails(r.Name, r.ContactEmail, r.ContactNumber, r.Address) is string shopError)
+            return shopError;
+
         if (!Enum.IsDefined(r.Tier))
             return "Choose a plan: Micro, Small or Enterprise.";
 
@@ -490,8 +499,17 @@ public partial class AdminController : ControllerBase
         if (string.IsNullOrWhiteSpace(r.OwnerFirstName))
             return "The owner's first name is required.";
 
+        if (r.OwnerFirstName.Trim().Length > 100)
+            return "The owner's first name must be 100 characters or fewer.";
+
+        if ((r.OwnerLastName ?? string.Empty).Trim().Length > 100)
+            return "The owner's last name must be 100 characters or fewer.";
+
         if (string.IsNullOrWhiteSpace(r.OwnerUsername))
             return "The owner's username is required.";
+
+        if (r.OwnerUsername.Trim().Length > 100)
+            return "The owner's username must be 100 characters or fewer.";
 
         if ((r.OwnerPassword ?? string.Empty).Length < 8)
             return "The owner's password must be at least 8 characters.";
@@ -500,6 +518,24 @@ public partial class AdminController : ControllerBase
         r.ContactNumber ??= string.Empty;
         r.Address ??= string.Empty;
         r.OwnerLastName ??= string.Empty;
+        return null;
+    }
+
+    /// <summary>Lengths match the Tenants columns (CrmDbContext): name 150, email 200, contact number 30, address 300.</summary>
+    private static string? ValidateShopDetails(string? name, string? email, string? contactNumber, string? address)
+    {
+        if ((name ?? string.Empty).Trim().Length > 150)
+            return "Shop name must be 150 characters or fewer.";
+
+        if ((email ?? string.Empty).Trim().Length > 200)
+            return "Email must be 200 characters or fewer.";
+
+        if ((contactNumber ?? string.Empty).Trim().Length > 30)
+            return "Contact number must be 30 characters or fewer.";
+
+        if ((address ?? string.Empty).Trim().Length > 300)
+            return "Address must be 300 characters or fewer.";
+
         return null;
     }
 

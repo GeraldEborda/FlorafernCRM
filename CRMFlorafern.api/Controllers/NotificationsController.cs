@@ -96,9 +96,10 @@ public class NotificationsController : ControllerBase
     public async Task<IActionResult> SendPending()
     {
         var remindable = ReminderHelpers.RemindableOccasionIds(_db);
+        var occasionTypes = ReminderHelpers.OccasionNotificationTypes;
 
         var candidates = await _db.Notifications
-            .Where(n => n.Status == "pending" && (n.Type == "Birthday" || n.Type == "Anniversary"))
+            .Where(n => n.Status == "pending" && occasionTypes.Contains(n.Type))
             .Select(n => new
             {
                 Notification = n,
@@ -135,6 +136,7 @@ public class NotificationsController : ControllerBase
         DateTime nowUtc = DateTime.UtcNow;
 
         var remindable = ReminderHelpers.RemindableOccasionIds(_db);
+        var occasionTypes = ReminderHelpers.OccasionNotificationTypes;
 
         // ---- pending reminders that no longer qualify ("Remind" turned off, consent withdrawn,
         //      customer deactivated). Deleted, not kept as "skipped": nothing was sent, and removing
@@ -142,7 +144,7 @@ public class NotificationsController : ControllerBase
 
         var stale = await _db.Notifications
             .Where(n => n.Status == "pending" &&
-                        (n.Type == "Birthday" || n.Type == "Anniversary") &&
+                        occasionTypes.Contains(n.Type) &&
                         (n.CustomerOccasionId == null || !remindable.Contains(n.CustomerOccasionId.Value)))
             .ToListAsync();
 
@@ -196,7 +198,7 @@ public class NotificationsController : ControllerBase
             toAdd.Add(new Notification
             {
                 Type = type,
-                Title = $"Upcoming {type}",
+                Title = ReminderHelpers.NotificationTitle(type),
                 Message = ReminderHelpers.DescribeOccasion(
                     $"{o.FirstName} {o.LastName}".Trim(), o.PersonAssociated, o.OccasionType, next, days),
                 CustomerId = o.CustomerId,
@@ -257,7 +259,22 @@ public class NotificationsController : ControllerBase
         if (toAdd.Count > 0)
         {
             _db.Notifications.AddRange(toAdd);
-            await _db.SaveChangesAsync();
+
+            try
+            {
+                await _db.SaveChangesAsync();
+            }
+            catch (DbUpdateException ex) when (IsDuplicateKey(ex))
+            {
+                // Another request (e.g. a second window opening Notifications at the same moment) created
+                // the same notifications first; the unique (TenantId, DedupeKey) index kept one of each.
+                foreach (var n in toAdd)
+                    _db.Entry(n).State = EntityState.Detached;
+            }
         }
     }
+
+    /// <summary>SQL Server unique index / constraint violation (2601 / 2627).</summary>
+    private static bool IsDuplicateKey(DbUpdateException ex) =>
+        ex.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 };
 }
