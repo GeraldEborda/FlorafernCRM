@@ -608,7 +608,7 @@ namespace CRMFlorafern
             {
                 var sb = new StringBuilder();
 
-                sb.AppendLine(Csv("Florafern CRM - " + r.Title));
+                sb.AppendLine(Csv(Brand + " - " + r.Title));
                 sb.AppendLine(Csv(r.Subtitle));
                 sb.AppendLine(string.Join(",", r.Stats.Select(s => Csv($"{s.Label}: {s.Value}"))));
                 sb.AppendLine();
@@ -646,6 +646,10 @@ namespace CRMFlorafern
         // =========================================================
         // PRINT
         // =========================================================
+
+        /// <summary>Report header for print and CSV: "Bloom Corner · Florafern CRM" (just the CRM without a shop).</summary>
+        private string Brand =>
+            string.IsNullOrWhiteSpace(_session.TenantName) ? "Florafern CRM" : $"{_session.TenantName} · Florafern CRM";
 
         private void PrintReport()
         {
@@ -700,7 +704,7 @@ namespace CRMFlorafern
 
                 if (firstPage)
                 {
-                    g.DrawString("Florafern CRM", small, Brushes.Gray, margin.Left, y);
+                    g.DrawString(Brand, small, Brushes.Gray, margin.Left, y);
                     y += 18;
                     g.DrawString(report.Title, titleFont, Brushes.Black, margin.Left, y);
                     y += 32;
