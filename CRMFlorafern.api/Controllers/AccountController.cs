@@ -20,9 +20,9 @@ namespace CRMFlorafern.api.Controllers;
 [SessionAuth(UserRole.SuperAdmin, UserRole.Owner, UserRole.Manager, UserRole.Florist)]
 public class AccountController : ControllerBase
 {
-    // Keep this in sync with TermsForm's display; bump the version whenever the wording changes.
-    private const string TermsVersion = "1.2";
-    private const string TermsEffectiveDate = "October 1, 2025";
+    // Shared with SessionAuth, which blocks everything else until they are accepted (TermsOfUse).
+    private const string TermsVersion = TermsOfUse.CurrentVersion;
+    private const string TermsEffectiveDate = TermsOfUse.EffectiveDate;
 
     private readonly CrmDbContext _db;
     private readonly AuditLogger _audit;
@@ -95,6 +95,7 @@ public class AccountController : ControllerBase
     // =============================================================
 
     [HttpPost("change-password")]
+    [AllowWithoutTerms]   // a new account changes its password before the terms screen
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == CurrentUserId());
@@ -144,6 +145,7 @@ public class AccountController : ControllerBase
     // =============================================================
 
     [HttpGet("terms")]
+    [AllowWithoutTerms]
     public async Task<ActionResult<TermsDto>> GetTerms()
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == CurrentUserId());
@@ -159,6 +161,7 @@ public class AccountController : ControllerBase
     // =============================================================
 
     [HttpPost("agree-terms")]
+    [AllowWithoutTerms]
     public async Task<ActionResult<TermsDto>> AgreeToTerms()
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == CurrentUserId());

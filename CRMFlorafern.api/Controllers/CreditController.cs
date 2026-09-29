@@ -154,7 +154,10 @@ public class CreditController : ControllerBase
 
     [HttpPost("{customerId:int}/pay")]
     [SessionAuth(UserRole.Owner, UserRole.Manager)]
-    public async Task<ActionResult<CreditHistoryItemDto>> Pay(int customerId, [FromBody] RecordPaymentRequest request)
+    public Task<ActionResult<CreditHistoryItemDto>> Pay(int customerId, [FromBody] RecordPaymentRequest request) =>
+        Concurrency.RetryOnceAsync(_db, () => PayCoreAsync(customerId, request));
+
+    private async Task<ActionResult<CreditHistoryItemDto>> PayCoreAsync(int customerId, RecordPaymentRequest request)
     {
         if (request == null || request.Amount <= 0m)
             return BadRequest(new { message = "Please enter an amount greater than zero." });
@@ -207,7 +210,10 @@ public class CreditController : ControllerBase
 
     [HttpPost("{customerId:int}/settle")]
     [SessionAuth(UserRole.Owner, UserRole.Manager)]
-    public async Task<ActionResult<CreditHistoryItemDto>> Settle(int customerId, [FromBody] RecordPaymentRequest? request)
+    public Task<ActionResult<CreditHistoryItemDto>> Settle(int customerId, [FromBody] RecordPaymentRequest? request) =>
+        Concurrency.RetryOnceAsync(_db, () => SettleCoreAsync(customerId, request));
+
+    private async Task<ActionResult<CreditHistoryItemDto>> SettleCoreAsync(int customerId, RecordPaymentRequest? request)
     {
         var customer = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == customerId);
 

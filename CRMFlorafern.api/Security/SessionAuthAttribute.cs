@@ -87,6 +87,18 @@ public sealed class SessionAuthAttribute : Attribute, IAsyncActionFilter
             return;
         }
 
+        // Terms of use: enforced here, not only by the app. Everyone, the Super Admin included (the app
+        // asks them too), must accept the current version first - except on [AllowWithoutTerms] endpoints.
+        if (!user.TermsAgreed &&
+            !context.ActionDescriptor.EndpointMetadata.OfType<AllowWithoutTermsAttribute>().Any())
+        {
+            context.Result = new ObjectResult(new { message = TermsOfUse.NotAcceptedMessage })
+            {
+                StatusCode = StatusCodes.Status403Forbidden
+            };
+            return;
+        }
+
         http.Items[UserIdKey] = userId;
         http.Items[UserRoleKey] = user.Role;
 

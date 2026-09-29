@@ -22,7 +22,8 @@ public sealed record ShopAccess(
     int? AssignedBranchId,
     string? BranchName,
     int? MainBranchId,
-    string? MainBranchName)
+    string? MainBranchName,
+    bool TermsAgreed)
 {
     public bool IsSuperAdmin => Role == UserRole.SuperAdmin;
 
@@ -87,7 +88,8 @@ public sealed record ShopAccess(
                     : null,
                 u.Tenant != null
                     ? u.Tenant.Branches.Where(b => b.IsMain).Select(b => b.Name).FirstOrDefault()
-                    : null))
+                    : null,
+                u.TermsAgreedAt != null && u.TermsVersion == TermsOfUse.CurrentVersion))
             .FirstOrDefaultAsync();
     }
 }

@@ -82,7 +82,10 @@ public class AuthController : ControllerBase
         return Ok(BuildResponse(user, access, token));
     }
 
+    // No SessionAuth here today; [AllowWithoutTerms] keeps sign-out and me open to a user who declined the
+    // terms even if SessionAuth is ever added to this controller.
     [HttpPost("logout")]
+    [AllowWithoutTerms]
     public IActionResult Logout([FromHeader(Name = "X-Session-Token")] string? token)
     {
         if (!string.IsNullOrEmpty(token)) SessionStore.Remove(token);
@@ -90,6 +93,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpGet("me")]
+    [AllowWithoutTerms]
     public async Task<ActionResult<LoginResponse>> Me([FromHeader(Name = "X-Session-Token")] string? token)
     {
         if (string.IsNullOrEmpty(token) || !SessionStore.TryGet(token, out var userId))

@@ -133,7 +133,10 @@ namespace CRMFlorafern.api.Controllers
         // =========================================================
 
         [HttpPost]
-        public async Task<ActionResult<SaleReceiptDto>> CreateSale([FromBody] CreateSaleRequest request)
+        public Task<ActionResult<SaleReceiptDto>> CreateSale([FromBody] CreateSaleRequest request) =>
+            Concurrency.RetryOnceAsync(_context, () => CreateSaleCoreAsync(request));
+
+        private async Task<ActionResult<SaleReceiptDto>> CreateSaleCoreAsync(CreateSaleRequest request)
         {
             if (request == null)
                 return Bad("Sale information is required.");
@@ -342,7 +345,7 @@ namespace CRMFlorafern.api.Controllers
             {
                 await _context.SaveChangesAsync();
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)   // that one: Concurrency retries
             {
                 return StatusCode(500, new
                 {
@@ -400,7 +403,10 @@ namespace CRMFlorafern.api.Controllers
 
         [HttpPost("{id:int}/void")]
         [SessionAuth(UserRole.Owner, UserRole.Manager)]
-        public async Task<ActionResult<SaleListItemDto>> VoidSale(int id, [FromBody] VoidSaleRequest? request)
+        public Task<ActionResult<SaleListItemDto>> VoidSale(int id, [FromBody] VoidSaleRequest? request) =>
+            Concurrency.RetryOnceAsync(_context, () => VoidSaleCoreAsync(id, request));
+
+        private async Task<ActionResult<SaleListItemDto>> VoidSaleCoreAsync(int id, VoidSaleRequest? request)
         {
             string reason = (request?.Reason ?? string.Empty).Trim();
 

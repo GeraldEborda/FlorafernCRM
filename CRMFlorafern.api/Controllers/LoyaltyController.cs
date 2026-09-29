@@ -230,7 +230,10 @@ public class LoyaltyController : ControllerBase
     /// from sales and is not touched.
     /// </summary>
     [HttpPost("rewards/{id:int}/claim")]
-    public async Task<ActionResult<LoyaltyRewardDto>> Claim(int id, [FromBody] ClaimRewardRequest request)
+    public Task<ActionResult<LoyaltyRewardDto>> Claim(int id, [FromBody] ClaimRewardRequest request) =>
+        Concurrency.RetryOnceAsync(_db, () => ClaimCoreAsync(id, request));
+
+    private async Task<ActionResult<LoyaltyRewardDto>> ClaimCoreAsync(int id, ClaimRewardRequest request)
     {
         if (request == null || request.CustomerId <= 0)
             return BadRequest(new { message = "Please choose a customer." });
