@@ -50,12 +50,15 @@ public class SubscriptionController : ControllerBase
             })
             .ToListAsync();
 
+        // "Active" past its end date is shown as "Expired" (and is not the current plan).
+        SubscriptionStatus.Apply(history);
+
         return Ok(new ShopSubscriptionDto
         {
             TenantName = tenant.Name,
             Tier = tenant.Tier,
             Features = TierFeatures.For(tenant.Tier).Select(f => f.ToString()).ToList(),
-            Current = history.FirstOrDefault(s => s.Status == "Active"),
+            Current = history.FirstOrDefault(s => s.Status == SubscriptionStatus.Active),
             History = history
         });
     }

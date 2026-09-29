@@ -216,11 +216,13 @@ public partial class AdminController : ControllerBase
         if (tenantId is int id)
             query = query.Where(s => s.TenantId == id);
 
-        return Ok(await query
+        var list = await query
             .OrderByDescending(s => s.StartDate)
             .ThenByDescending(s => s.SubscriptionId)
             .Select(ToSubscriptionDto)
-            .ToListAsync());
+            .ToListAsync();
+
+        return Ok(SubscriptionStatus.Apply(list));
     }
 
     /// <summary>Upgrade, downgrade or renew: ends the current subscription and starts a new one on the chosen plan.</summary>
@@ -296,7 +298,8 @@ public partial class AdminController : ControllerBase
         if (subscription == null)
             return NotFound(new { message = "Subscription not found." });
 
-        if (subscription.Status != "Active")
+        // An Active subscription past its end date has already expired (and cancelling would move its end date).
+        if (SubscriptionStatus.Of(subscription.Status, subscription.EndDate) != SubscriptionStatus.Active)
             return BadRequest(new { message = "Only an active subscription can be cancelled." });
 
         subscription.Status = "Cancelled";
@@ -414,8 +417,11 @@ public partial class AdminController : ControllerBase
             Notes = s.Notes
         };
 
-    /// <summary>The same mapping for objects already in memory.</summary>
-    private static readonly Func<Subscription, SubscriptionDto> MapSubscription = ToSubscriptionDto.Compile();
+    /// <summary>The same mapping for objects already in memory, with the displayed status (SubscriptionStatus).</summary>
+    private static SubscriptionDto MapSubscription(Subscription s) =>
+        SubscriptionStatus.Apply(CompiledToSubscriptionDto(s));
+
+    private static readonly Func<Subscription, SubscriptionDto> CompiledToSubscriptionDto = ToSubscriptionDto.Compile();
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex SlugPattern();
@@ -455,4 +461,33 @@ public partial class AdminController : ControllerBase
 
     private int? CurrentUserId() =>
         HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id ? id : null;
+}
+
+/// <summary>
+/// The status shown for a subscription. The database keeps Status = "Active" after the end date passes
+/// (nothing updates it), so an Active subscription whose EndDate is in the past is shown as "Expired".
+/// Same rule as ShopAccess, which blocks sign-in once EndDate has passed, so the screens and sign-in agree.
+/// Used for every subscription the API returns (Super Admin screens and the Owner's My Subscription).
+/// </summary>
+internal static class SubscriptionStatus
+{
+    public const string Active = "Active";
+    public const string Expired = "Expired";
+
+    public static string Of(string storedStatus, DateTime? endDateUtc) =>
+        storedStatus == Active && endDateUtc is DateTime end && end < DateTime.UtcNow ? Expired : storedStatus;
+
+    public static SubscriptionDto Apply(SubscriptionDto dto)
+    {
+        dto.Status = Of(dto.Status, dto.EndDate);
+        return dto;
+    }
+
+    public static List<SubscriptionDto> Apply(List<SubscriptionDto> list)
+    {
+        foreach (var dto in list)
+            Apply(dto);
+
+        return list;
+    }
 }
