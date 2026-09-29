@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace CRMFlorafern.Services
@@ -29,11 +30,33 @@ namespace CRMFlorafern.Services
     /// </summary>
     public static class ApiCall
     {
+        private static int _sessionEndedRaised;
+
+        /// <summary>
+        /// Raised once, on the first 401 while someone listens (MainForm): the session expired, the API
+        /// restarted, or the password was changed/reset elsewhere. Call ResetSessionEnded for a new session.
+        /// </summary>
+        public static event EventHandler? SessionEnded;
+
+        /// <summary>Arms SessionEnded again (a new sign-in).</summary>
+        public static void ResetSessionEnded() => Interlocked.Exchange(ref _sessionEndedRaised, 0);
+
         public static async Task<ApiResult<T>> SendAsync<T>(Func<Task<HttpResponseMessage>> call)
         {
             try
             {
                 using HttpResponseMessage response = await call();
+
+                if (response.StatusCode == HttpStatusCode.Unauthorized && SessionEnded is EventHandler handler)
+                {
+                    // The app is going back to the sign-in screen. Raise the event once, and never complete
+                    // this call, so the screen that made it does not show its own "session expired" error on
+                    // top (several screens can fail at once). The forms that are waiting are being closed.
+                    if (Interlocked.Exchange(ref _sessionEndedRaised, 1) == 0)
+                        handler(null, EventArgs.Empty);
+
+                    return await new TaskCompletionSource<ApiResult<T>>().Task;
+                }
 
                 if (!response.IsSuccessStatusCode)
                 {

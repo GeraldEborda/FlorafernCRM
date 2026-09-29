@@ -212,6 +212,9 @@ public class UsersController : ControllerBase
         user.IsActive = request.IsActive;
         await _db.SaveChangesAsync();
 
+        if (!request.IsActive)
+            SessionStore.RemoveAllForUser(user.UserId);
+
         await _audit.LogAsync(AuditActions.StaffStatusChanged,
             $"{(request.IsActive ? "Activated" : "Deactivated")} {user.FullName} ({user.Username}).", "User", user.UserId);
 
@@ -247,6 +250,9 @@ public class UsersController : ControllerBase
         user.PasswordSalt = salt;
 
         await _db.SaveChangesAsync();
+
+        // The old password may be known to someone else: end every session signed in with it.
+        SessionStore.RemoveAllForUser(user.UserId);
 
         await _audit.LogAsync(AuditActions.PasswordReset,
             $"Reset the password of {user.FullName} ({user.Username}).", "User", user.UserId);

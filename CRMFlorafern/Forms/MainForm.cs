@@ -140,6 +140,11 @@ namespace CRMFlorafern.Forms
             InitializeLayout();
 
             Load += MainForm_Load;
+
+            // A 401 anywhere (API restarted, session expired, password changed or reset) ends this session.
+            ApiCall.ResetSessionEnded();
+            ApiCall.SessionEnded += ApiCall_SessionEnded;
+            FormClosed += (_, _) => ApiCall.SessionEnded -= ApiCall_SessionEnded;
         }
 
         // =========================================================
@@ -826,6 +831,39 @@ namespace CRMFlorafern.Forms
 
             SignedOut = true;
             Close();
+        }
+
+        /// <summary>
+        /// The API no longer accepts this session. ApiCall raises this only once per session, so the
+        /// message shows once even when several screens fail together. Like Sign Out, it closes the
+        /// window and Program.cs shows the sign-in screen again.
+        /// </summary>
+        private void ApiCall_SessionEnded(object? sender, EventArgs e)
+        {
+            if (IsDisposed || Disposing)
+                return;
+
+            // Raised from inside an API call: finish that first, and marshal to the UI thread if needed.
+            BeginInvoke(() =>
+            {
+                if (IsDisposed || SignedOut)
+                    return;
+
+                // Close any open dialog (Edit Customer, New Sale...) so it does not cover the message.
+                // (Only top-level windows: the modules shown inside MainForm are forms too.)
+                foreach (Form form in Application.OpenForms.Cast<Form>().Where(f => f != this && f.TopLevel).ToList())
+                    form.Close();
+
+                MessageBox.Show(
+                    this,
+                    "Your session has ended. Please sign in again.",
+                    "Signed out",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+
+                SignedOut = true;
+                Close();
+            });
         }
 
         // =========================================================

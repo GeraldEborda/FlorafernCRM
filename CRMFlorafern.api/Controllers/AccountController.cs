@@ -119,6 +119,9 @@ public class AccountController : ControllerBase
 
         await _db.SaveChangesAsync();
 
+        // Sign out the account everywhere else (other PCs, a stolen token); this window stays signed in.
+        SessionStore.RemoveAllForUser(user.UserId, keepToken: Request.Headers["X-Session-Token"].FirstOrDefault());
+
         return NoContent();
     }
 
