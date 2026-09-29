@@ -223,6 +223,9 @@ namespace CRMFlorafern
             {
                 var branches = await _service.GetAllAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!branches.Success || branches.Data == null)
                 {
                     MessageBox.Show(this, branches.Message, "Unable to load branches",
@@ -237,6 +240,9 @@ namespace CRMFlorafern
                 {
                     var staff = await _service.GetStaffAsync();
 
+                    if (this.IsGone())
+                        return;
+
                     if (!staff.Success || staff.Data == null)
                     {
                         MessageBox.Show(this, staff.Message, "Unable to load staff",
@@ -249,8 +255,11 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
-                UpdateButtons();
+                if (!this.IsGone())
+                {
+                    Cursor = Cursors.Default;
+                    UpdateButtons();
+                }
             }
         }
 
@@ -362,6 +371,9 @@ namespace CRMFlorafern
             }
 
             var result = await _service.SetActiveAsync(b.BranchId, activate);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

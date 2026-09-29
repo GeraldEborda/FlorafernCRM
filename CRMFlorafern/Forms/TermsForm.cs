@@ -218,6 +218,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetTermsAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(
@@ -235,7 +238,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                UseWaitCursor = false;
+                if (!this.IsGone())
+                    UseWaitCursor = false;
             }
         }
 
@@ -374,6 +378,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.AgreeToTermsAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success)
                 {
                     MessageBox.Show(this, result.Message, "Terms & Conditions",
@@ -395,7 +402,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                UseWaitCursor = false;
+                if (!this.IsGone())
+                    UseWaitCursor = false;
             }
         }
 

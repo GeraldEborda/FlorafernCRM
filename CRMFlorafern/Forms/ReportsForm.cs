@@ -413,7 +413,7 @@ namespace CRMFlorafern
 
         private async Task GenerateAsync()
         {
-            if (cmbType.SelectedItem is not ReportOption option)
+            if (this.IsGone() || cmbType.SelectedItem is not ReportOption option)
                 return;
 
             if (dtpTo.Value.Date < dtpFrom.Value.Date)
@@ -429,6 +429,9 @@ namespace CRMFlorafern
             {
                 var response = await _service.GetAsync(option.Key, dtpFrom.Value.Date, dtpTo.Value.Date, _session.ViewBranchId);
 
+                if (this.IsGone())
+                    return;
+
                 if (!response.Success || response.Data == null)
                 {
                     MessageBox.Show(this, response.Message, "Unable to generate report",
@@ -441,7 +444,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                SetBusy(false);
+                if (!this.IsGone())
+                    SetBusy(false);
             }
         }
 

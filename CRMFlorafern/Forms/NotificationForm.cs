@@ -160,6 +160,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetAllAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success)
                 {
                     lblCount.Text = "Could not load notifications.";
@@ -173,7 +176,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 
@@ -273,6 +277,9 @@ namespace CRMFlorafern
 
             var result = await _service.MarkReadAsync(n.NotificationId);
 
+            if (this.IsGone())
+                return;
+
             if (!result.Success)
                 return;
 
@@ -297,6 +304,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _service.MarkAllReadAsync();
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {
@@ -342,6 +352,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _service.SendPendingAsync();
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

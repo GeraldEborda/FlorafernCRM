@@ -323,6 +323,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetSummaryAsync(_session.ViewBranchId);
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     lblStatus.Text = "Could not load the dashboard: " + result.Message;
@@ -340,7 +343,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 

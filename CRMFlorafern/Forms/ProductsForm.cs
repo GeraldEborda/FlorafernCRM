@@ -97,6 +97,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetAllAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load products",
@@ -109,7 +112,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 
@@ -186,6 +190,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _service.SetActiveAsync(p.ProductId, !p.IsActive);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

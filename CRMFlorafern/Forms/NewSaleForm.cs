@@ -882,6 +882,9 @@ namespace CRMFlorafern
                 var customers = await customersTask;
                 var products = await productsTask;
 
+                if (this.IsGone())
+                    return;
+
                 if (!customers.Success || !products.Success)
                 {
                     MessageBox.Show(
@@ -913,7 +916,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                UseWaitCursor = false;
+                if (!this.IsGone())
+                    UseWaitCursor = false;
             }
         }
 
@@ -1024,6 +1028,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _customerService.GetAllAsync();
+
+            if (this.IsGone())
+                return;
 
             if (result.Success && result.Data != null)
             {
@@ -1434,6 +1441,9 @@ namespace CRMFlorafern
 
                     result = await _salesService.CreateAsync(request);
 
+                  if (this.IsGone())
+                      return;
+
                     // 403 from creating a sale means the approval was refused (wrong sign-in, not allowed, ...).
                     if (!result.Success && NeedsApproval && result.StatusCode == System.Net.HttpStatusCode.Forbidden)
                     {
@@ -1462,9 +1472,12 @@ namespace CRMFlorafern
             }
             finally
             {
-                btnNext.Enabled = true;
-                btnBack.Enabled = true;
-                UseWaitCursor = false;
+                if (!this.IsGone())
+                {
+                    btnNext.Enabled = true;
+                    btnBack.Enabled = true;
+                    UseWaitCursor = false;
+                }
             }
         }
 

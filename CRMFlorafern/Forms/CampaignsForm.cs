@@ -87,6 +87,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetAllAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load campaigns",
@@ -99,7 +102,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 
@@ -156,6 +160,9 @@ namespace CRMFlorafern
         {
             var audiences = await _service.GetAudiencesAsync();
 
+            if (this.IsGone())
+                return;
+
             if (!audiences.Success || audiences.Data == null)
             {
                 MessageBox.Show(this, audiences.Message, "Unable to load audiences", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -174,6 +181,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _service.GetRecipientsAsync(c.CampaignId);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success || result.Data == null)
             {
@@ -200,6 +210,9 @@ namespace CRMFlorafern
 
             var result = await _service.MarkAsSentAsync(c.CampaignId);
 
+            if (this.IsGone())
+                return;
+
             if (!result.Success)
             {
                 MessageBox.Show(this, result.Message, "Mark as Sent", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -221,6 +234,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _service.DeleteAsync(c.CampaignId);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

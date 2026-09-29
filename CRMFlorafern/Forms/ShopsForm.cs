@@ -68,6 +68,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetShopsAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load shops",
@@ -79,8 +82,11 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
-                UpdateButtons();
+                if (!this.IsGone())
+                {
+                    Cursor = Cursors.Default;
+                    UpdateButtons();
+                }
             }
         }
 
@@ -199,6 +205,9 @@ namespace CRMFlorafern
             }
 
             var result = await _service.SetShopActiveAsync(t.TenantId, activate);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

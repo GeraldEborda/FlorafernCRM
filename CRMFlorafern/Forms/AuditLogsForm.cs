@@ -173,7 +173,7 @@ namespace CRMFlorafern
         private async Task LoadShopsAsync()
         {
             var shops = await _admin.GetShopsAsync();
-            if (!shops.Success || shops.Data == null)
+            if (this.IsGone() || !shops.Success || shops.Data == null)
                 return;
 
             foreach (var s in shops.Data.OrderBy(s => s.Name))
@@ -182,6 +182,9 @@ namespace CRMFlorafern
 
         private async Task LoadAsync()
         {
+            if (this.IsGone())
+                return;
+
             if (dtpTo.Value.Date < dtpFrom.Value.Date)
             {
                 MessageBox.Show(this, "The end date must be on or after the start date.", "Audit Logs",
@@ -200,6 +203,9 @@ namespace CRMFlorafern
                     txtSearch.Text,
                     _session.IsSuperAdmin ? (cmbShop.SelectedItem as ShopOption)?.TenantId : null,
                     _page);
+
+                if (this.IsGone())
+                    return;
 
                 if (!result.Success || result.Data == null)
                 {
@@ -230,7 +236,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 

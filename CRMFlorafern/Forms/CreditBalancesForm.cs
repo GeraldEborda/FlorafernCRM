@@ -293,6 +293,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetSummaryAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load balances",
@@ -312,7 +315,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 
@@ -498,6 +502,9 @@ namespace CRMFlorafern
         private async Task ShowHistoryAsync(CreditAccountDto account)
         {
             var result = await _service.GetHistoryAsync(account.CustomerId);
+
+            if (this.IsGone())
+                return;
 
             pnlHistory.SuspendLayout();
             pnlHistory.Controls.Clear();

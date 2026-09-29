@@ -74,6 +74,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetPlatformBiAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load Platform BI",
@@ -99,7 +102,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
     }

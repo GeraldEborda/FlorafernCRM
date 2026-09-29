@@ -301,6 +301,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetAllAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success)
                 {
                     lblCount.Text = "Could not load occasions.";
@@ -321,7 +324,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 

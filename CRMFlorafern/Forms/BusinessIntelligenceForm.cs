@@ -313,6 +313,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetSummaryAsync(_session.ViewBranchId);
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     lblStatus.Text = "Could not load the analytics: " + result.Message;
@@ -330,7 +333,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 
@@ -461,6 +465,9 @@ namespace CRMFlorafern
 
             var campaigns = new CampaignService(_api);
             var audiences = await campaigns.GetAudiencesAsync();
+
+            if (this.IsGone())
+                return;
 
             if (!audiences.Success || audiences.Data == null)
             {

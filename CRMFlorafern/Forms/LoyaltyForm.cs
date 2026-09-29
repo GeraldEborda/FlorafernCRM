@@ -464,17 +464,23 @@ namespace CRMFlorafern
             try
             {
                 await Task.WhenAll(LoadDashboardAsync(), LoadRewardsAsync(), LoadHistoryAsync());
-                LayoutDashboard();
+
+                if (!this.IsGone())
+                    LayoutDashboard();
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 
         private async Task LoadDashboardAsync()
         {
             var result = await _service.GetSummaryAsync();
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success || result.Data == null)
             {
@@ -567,6 +573,9 @@ namespace CRMFlorafern
         {
             var result = await _service.GetRewardsAsync();
 
+            if (this.IsGone())
+                return;
+
             if (!result.Success)
             {
                 MessageBox.Show(this, result.Message, "Unable to load rewards",
@@ -604,6 +613,9 @@ namespace CRMFlorafern
         private async Task LoadHistoryAsync()
         {
             var result = await _service.GetHistoryAsync();
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {
@@ -675,6 +687,9 @@ namespace CRMFlorafern
             }
 
             var result = await _service.SetActiveAsync(reward.LoyaltyRewardId, !deactivating);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

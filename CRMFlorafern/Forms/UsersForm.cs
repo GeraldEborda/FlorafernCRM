@@ -90,6 +90,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetAllAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load staff",
@@ -101,8 +104,11 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
-                UpdateButtons();
+                if (!this.IsGone())
+                {
+                    Cursor = Cursors.Default;
+                    UpdateButtons();
+                }
             }
         }
 
@@ -175,6 +181,10 @@ namespace CRMFlorafern
             if (_session.Has(Feature.Branching))
             {
                 var result = await _branches.GetAllAsync();
+
+                if (this.IsGone())
+                    return;
+
                 if (result.Success && result.Data != null)
                     branches = result.Data.Where(b => b.IsActive).ToList();
             }
@@ -206,6 +216,9 @@ namespace CRMFlorafern
             }
 
             var result = await _service.SetActiveAsync(u.UserId, activate);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

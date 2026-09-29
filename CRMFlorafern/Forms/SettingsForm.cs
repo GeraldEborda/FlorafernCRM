@@ -296,6 +296,9 @@ namespace CRMFlorafern
                     ContactNumber = txtContact.Text.Trim()
                 });
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success)
                 {
                     ShowProfileMessage(result.Message, FloraTheme.Danger);
@@ -310,8 +313,11 @@ namespace CRMFlorafern
             }
             finally
             {
-                btnSaveProfile.Enabled = true;
-                UseWaitCursor = false;
+                if (!this.IsGone())
+                {
+                    btnSaveProfile.Enabled = true;
+                    UseWaitCursor = false;
+                }
             }
         }
 
@@ -441,6 +447,9 @@ namespace CRMFlorafern
                     ConfirmPassword = confirm
                 });
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success)
                 {
                     ShowPasswordMessage(result.Message, FloraTheme.Danger);
@@ -462,8 +471,11 @@ namespace CRMFlorafern
             }
             finally
             {
-                btnSavePassword.Enabled = true;
-                UseWaitCursor = false;
+                if (!this.IsGone())
+                {
+                    btnSavePassword.Enabled = true;
+                    UseWaitCursor = false;
+                }
             }
         }
 
@@ -598,6 +610,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetProfileAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load your profile",
@@ -617,7 +632,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                UseWaitCursor = false;
+                if (!this.IsGone())
+                    UseWaitCursor = false;
             }
         }
     }

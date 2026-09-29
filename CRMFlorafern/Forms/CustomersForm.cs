@@ -364,6 +364,10 @@ namespace CRMFlorafern
                 var result = await _service.GetPageAsync(CurrentFilter(), _page,
                     _pendingSelectId > 0 ? _pendingSelectId : null);
 
+                // The user switched menus while this was loading: this screen is gone.
+                if (this.IsGone())
+                    return;
+
                 // A newer filter change started another request; drop this older answer.
                 if (requestNo != _requestNo)
                     return;
@@ -408,7 +412,7 @@ namespace CRMFlorafern
             }
             finally
             {
-                if (requestNo == _requestNo)
+                if (requestNo == _requestNo && !this.IsGone())
                     Cursor = Cursors.Default;
             }
         }
@@ -765,6 +769,9 @@ namespace CRMFlorafern
                 _pendingSelectId = existingId;
                 await LoadCustomersAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (_all.FirstOrDefault(c => c.CustomerId == existingId) is CustomerListItemDto existing)
                 {
                     await OpenProfileAsync(existing);
@@ -790,7 +797,7 @@ namespace CRMFlorafern
                 await LoadCustomersAsync();
             }
 
-            if (dialog.NewSaleRequested)
+            if (dialog.NewSaleRequested && !this.IsGone())
                 RequestSale(customer);
         }
 
@@ -800,6 +807,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _service.GetAsync(customer.CustomerId);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success || result.Data == null)
             {

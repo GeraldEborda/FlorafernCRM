@@ -75,6 +75,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetSubscriptionsAsync();
 
+                if (this.IsGone())
+                    return;
+
                 if (!result.Success || result.Data == null)
                 {
                     MessageBox.Show(this, result.Message, "Unable to load subscriptions",
@@ -87,7 +90,8 @@ namespace CRMFlorafern
             }
             finally
             {
-                Cursor = Cursors.Default;
+                if (!this.IsGone())
+                    Cursor = Cursors.Default;
             }
         }
 
@@ -174,6 +178,9 @@ namespace CRMFlorafern
                 return;
 
             var result = await _service.CancelSubscriptionAsync(s.SubscriptionId);
+
+            if (this.IsGone())
+                return;
 
             if (!result.Success)
             {

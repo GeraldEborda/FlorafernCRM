@@ -453,7 +453,7 @@ namespace CRMFlorafern
         private async Task LoadBranchesAsync()
         {
             var result = await new BranchService(_api).GetAllAsync();
-            if (!result.Success || result.Data == null)
+            if (this.IsGone() || !result.Success || result.Data == null)
                 return;
 
             cmbBranch.Items.Add(new BranchDto { BranchId = 0, Name = "All branches" });
@@ -477,7 +477,7 @@ namespace CRMFlorafern
                 _branchesLoaded = true;
                 await LoadBranchesAsync();
 
-                if (cmbBranch.Items.Count > 0)
+                if (this.IsGone() || cmbBranch.Items.Count > 0)
                     return;   // selecting the start branch already started the load
             }
 
@@ -489,8 +489,9 @@ namespace CRMFlorafern
             {
                 var result = await _service.GetPageAsync(CurrentFilter(), _page);
 
-                // A newer filter change started another request; drop this older answer.
-                if (requestNo != _requestNo)
+                // Switched to another menu meanwhile (this screen is gone), or a newer filter change started
+                // another request: drop this answer.
+                if (this.IsGone() || requestNo != _requestNo)
                     return;
 
                 if (!result.Success || result.Data == null)
@@ -529,7 +530,7 @@ namespace CRMFlorafern
             }
             finally
             {
-                if (requestNo == _requestNo)
+                if (requestNo == _requestNo && !this.IsGone())
                     Cursor = Cursors.Default;
             }
         }
