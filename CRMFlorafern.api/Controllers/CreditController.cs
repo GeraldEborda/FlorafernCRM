@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
@@ -25,10 +26,12 @@ public class CreditController : ControllerBase
     private const int OverdueAfterDays = 14;
 
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public CreditController(CrmDbContext db)
+    public CreditController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     // =============================================================
@@ -188,6 +191,10 @@ public class CreditController : ControllerBase
         await ApplyToOldestSalesAsync(customerId, request.Amount);
         await _db.SaveChangesAsync();
 
+        await _audit.LogAsync(AuditActions.BalancePayment,
+            $"{NameOf(customer)} paid ₱{request.Amount:N2} (balance ₱{before:N2} → ₱{customer.OutstandingBalance:N2}).{NoteText(note)}",
+            "Customer", customerId);
+
         return Ok(ToDto(payment));
     }
 
@@ -231,6 +238,10 @@ public class CreditController : ControllerBase
         await ApplyToOldestSalesAsync(customerId, before);
         await _db.SaveChangesAsync();
 
+        await _audit.LogAsync(AuditActions.BalanceSettled,
+            $"Settled {NameOf(customer)}'s balance of ₱{before:N2} (balance → ₱0.00).{NoteText(note)}",
+            "Customer", customerId);
+
         return Ok(ToDto(payment));
     }
 
@@ -267,6 +278,10 @@ public class CreditController : ControllerBase
 
     private int? CurrentUserId() =>
         HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id ? id : null;
+
+    private static string NameOf(Customer c) => $"{c.FirstName} {c.LastName}".Trim();
+
+    private static string NoteText(string? note) => note == null ? string.Empty : $" Note: {note}";
 
     private static CreditHistoryItemDto ToDto(CreditPayment p) => new()
     {
