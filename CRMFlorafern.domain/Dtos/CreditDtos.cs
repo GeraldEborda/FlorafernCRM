@@ -18,6 +18,10 @@ public class CreditAccountDto
 {
     public int CustomerId { get; set; }
     public string CustomerName { get; set; } = string.Empty;
+
+    /// <summary>False for a deactivated customer who still owes money (still listed so it can be collected).</summary>
+    public bool IsActive { get; set; } = true;
+
     public string ContactNumber { get; set; } = string.Empty;
 
     /// <summary>Total ever purchased (all sales), for context.</summary>

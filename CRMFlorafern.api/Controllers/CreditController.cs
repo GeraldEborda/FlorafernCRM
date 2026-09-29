@@ -41,10 +41,12 @@ public class CreditController : ControllerBase
     [HttpGet("summary")]
     public async Task<ActionResult<CreditSummaryDto>> GetSummary()
     {
+        // Inactive customers who still owe money are included (flagged IsActive = false), so the total
+        // matches the Dashboard and their balance can still be collected.
         var customers = await _db.Customers
             .AsNoTracking()
-            .Where(c => c.IsActive)
-            .Select(c => new { c.CustomerId, c.FirstName, c.LastName, c.ContactNumber, c.OutstandingBalance })
+            .Where(c => c.IsActive || c.OutstandingBalance > 0m)
+            .Select(c => new { c.CustomerId, c.FirstName, c.LastName, c.ContactNumber, c.OutstandingBalance, c.IsActive })
             .ToListAsync();
 
         var salesAgg = await _db.SalesTransactions
@@ -79,6 +81,7 @@ public class CreditController : ControllerBase
                 {
                     CustomerId = c.CustomerId,
                     CustomerName = $"{c.FirstName} {c.LastName}".Trim(),
+                    IsActive = c.IsActive,
                     ContactNumber = c.ContactNumber ?? string.Empty,
                     TotalPurchased = agg?.Total ?? 0m,
                     TotalPaid = agg?.Paid ?? 0m,

@@ -219,7 +219,7 @@ public class NotificationsController : ControllerBase
 
         var owing = await _db.Customers
             .AsNoTracking()
-            .Where(c => c.IsActive && c.OutstandingBalance > 0m)
+            .Where(c => c.OutstandingBalance > 0m)   // inactive customers too: the money is still owed
             .Select(c => new { c.CustomerId, c.FirstName, c.LastName, c.OutstandingBalance })
             .ToListAsync();
 

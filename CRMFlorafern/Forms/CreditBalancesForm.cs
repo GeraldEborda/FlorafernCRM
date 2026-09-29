@@ -328,7 +328,7 @@ namespace CRMFlorafern
             {
                 // ✅ FIX: Format currency values here during population, not in CellPainting
                 int index = grid.Rows.Add(
-                    a.CustomerName,
+                    a.IsActive ? a.CustomerName : a.CustomerName + " (inactive)",
                     FloraTheme.Money(a.TotalPurchased),  // ✅ Format currency
                     FloraTheme.Money(a.TotalPaid),       // ✅ Format currency
                     FloraTheme.Money(a.Balance),         // ✅ Format currency

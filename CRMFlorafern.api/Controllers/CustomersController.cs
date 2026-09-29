@@ -282,6 +282,10 @@ namespace CRMFlorafern.api.Controllers
             if (customer == null)
                 return NotFound(new { message = "Customer not found." });
 
+            // Money that is still owed must be collected first (Credit & Balances), not hidden.
+            if (!request.IsActive && customer.IsActive && customer.OutstandingBalance > 0m)
+                return BadRequest(new { message = $"Settle or collect {NameOf(customer)}'s ₱{customer.OutstandingBalance:N2} balance before deactivating." });
+
             customer.IsActive = request.IsActive;
             await _context.SaveChangesAsync();
 
