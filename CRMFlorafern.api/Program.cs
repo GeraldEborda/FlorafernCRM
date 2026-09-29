@@ -1,4 +1,5 @@
 using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Marketing;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +44,11 @@ using (var scope = app.Services.CreateScope())
 
             // The starter reward catalog (only if the shop has no rewards yet).
             await LoyaltyRewardSeeder.SeedAsync(db);
+
+            // Feedback & Inquiries, and Marketing Campaigns on plans that have them (only if the shop has none).
+            // Sent campaigns go to whom the app's own audience rules pick.
+            await EngagementSeeder.SeedAsync(db, shop.TenantId, shop.Tier, async (audience, channel) =>
+                (await CampaignAudience.LoadAsync(db)).Filter(audience, channel).Select(m => m.CustomerId).ToList());
 
             db.ChangeTracker.Clear();
         }

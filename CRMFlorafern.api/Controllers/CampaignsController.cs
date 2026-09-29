@@ -1,8 +1,8 @@
 using CRMFlorafern.api.Analytics;
 using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Marketing;
 using CRMFlorafern.api.Messaging;
 using CRMFlorafern.api.Security;
-using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -25,13 +25,10 @@ public class CampaignsController : ControllerBase
 {
     private static readonly string[] Channels = { "SMS", "Email", "Facebook" };
 
-    private const string AllAudience = "All";
-    private const string BirthdayAudience = "Birthdays";
-
     private static readonly (string Key, string Label, string Description)[] Audiences =
     {
-        (AllAudience, "All customers", "Every active customer who agreed to receive marketing."),
-        (BirthdayAudience, "Birthdays this month", "Customers with a birthday saved for this month."),
+        (CampaignAudience.All, "All customers", "Every active customer who agreed to receive marketing."),
+        (CampaignAudience.Birthdays, "Birthdays this month", "Customers with a birthday saved for this month."),
         (CustomerSegments.Champions, "Champions", CustomerSegments.DescriptionOf(CustomerSegments.Champions) + "."),
         (CustomerSegments.Loyal, "Loyal", CustomerSegments.DescriptionOf(CustomerSegments.Loyal) + "."),
         (CustomerSegments.Promising, "New & Promising", CustomerSegments.DescriptionOf(CustomerSegments.Promising) + "."),
@@ -49,8 +46,6 @@ public class CampaignsController : ControllerBase
         _audit = audit;
     }
 
-    private sealed record Member(int CustomerId, string FirstName, string LastName, string ContactNumber, string Email);
-
     // =============================================================
     // GET: api/campaigns
     // =============================================================
@@ -66,15 +61,13 @@ public class CampaignsController : ControllerBase
         var names = await UserNamesAsync(campaigns.SelectMany(c => new[] { c.CreatedByUserId, c.SentByUserId }));
 
         // Drafts show how many customers they would reach right now.
-        var members = await ConsentingCustomersAsync();
-        var segments = await CustomerSegments.ForShopAsync(_db);
-        var birthdays = await BirthdayCustomerIdsAsync();
+        var audience = await CampaignAudience.LoadAsync(_db);
 
         return Ok(campaigns.Select(c =>
         {
             int count = c.Status == "Sent"
                 ? c.RecipientCount
-                : Filter(members, c.Audience, c.Channel, segments, birthdays).Count;
+                : audience.Filter(c.Audience, c.Channel).Count;
 
             return ToDto(c, count, names);
         }).ToList());
@@ -87,18 +80,16 @@ public class CampaignsController : ControllerBase
     [HttpGet("audiences")]
     public async Task<ActionResult<List<CampaignAudienceDto>>> GetAudiences()
     {
-        var members = await ConsentingCustomersAsync();
-        var segments = await CustomerSegments.ForShopAsync(_db);
-        var birthdays = await BirthdayCustomerIdsAsync();
+        var audience = await CampaignAudience.LoadAsync(_db);
 
         return Ok(Audiences.Select(a => new CampaignAudienceDto
         {
             Key = a.Key,
             Label = a.Label,
             Description = a.Description,
-            SmsCount = Filter(members, a.Key, "SMS", segments, birthdays).Count,
-            EmailCount = Filter(members, a.Key, "Email", segments, birthdays).Count,
-            FacebookCount = Filter(members, a.Key, "Facebook", segments, birthdays).Count
+            SmsCount = audience.Filter(a.Key, "SMS").Count,
+            EmailCount = audience.Filter(a.Key, "Email").Count,
+            FacebookCount = audience.Filter(a.Key, "Facebook").Count
         }).ToList());
     }
 
@@ -114,21 +105,20 @@ public class CampaignsController : ControllerBase
         if (campaign == null)
             return NotFound(new { message = "Campaign not found." });
 
-        List<Member> members;
+        List<CampaignAudience.Member> members;
 
         if (campaign.Status == "Sent")
         {
             members = await _db.CampaignRecipients
                 .AsNoTracking()
                 .Where(r => r.CampaignId == id)
-                .Select(r => new Member(r.CustomerId, r.Customer!.FirstName, r.Customer.LastName,
+                .Select(r => new CampaignAudience.Member(r.CustomerId, r.Customer!.FirstName, r.Customer.LastName,
                     r.Customer.ContactNumber, r.Customer.Email))
                 .ToListAsync();
         }
         else
         {
-            members = Filter(await ConsentingCustomersAsync(), campaign.Audience, campaign.Channel,
-                await CustomerSegments.ForShopAsync(_db), await BirthdayCustomerIdsAsync());
+            members = (await CampaignAudience.LoadAsync(_db)).Filter(campaign.Audience, campaign.Channel);
         }
 
         string shopName = await ShopName.OfAsync(_db, campaign.TenantId);
@@ -224,8 +214,7 @@ public class CampaignsController : ControllerBase
         if (campaign.Status == "Sent")
             return BadRequest(new { message = "This campaign was already marked as sent." });
 
-        var recipients = Filter(await ConsentingCustomersAsync(), campaign.Audience, campaign.Channel,
-            await CustomerSegments.ForShopAsync(_db), await BirthdayCustomerIdsAsync());
+        var recipients = (await CampaignAudience.LoadAsync(_db)).Filter(campaign.Audience, campaign.Channel);
 
         if (recipients.Count == 0)
             return BadRequest(new { message = "No consenting customers are in this audience for this channel." });
@@ -246,52 +235,6 @@ public class CampaignsController : ControllerBase
             $"customer{(recipients.Count == 1 ? "" : "s")}.", "Campaign", campaign.CampaignId);
 
         return Ok(await ToDtoAsync(campaign));
-    }
-
-    // =============================================================
-    // audience helpers
-    // =============================================================
-
-    /// <summary>Active customers who agreed to marketing. Nobody else is ever included.</summary>
-    private Task<List<Member>> ConsentingCustomersAsync() =>
-        _db.Customers
-            .AsNoTracking()
-            .Where(c => c.IsActive && c.Preference != null && c.Preference.MarketingConsent)
-            .Select(c => new Member(c.CustomerId, c.FirstName, c.LastName, c.ContactNumber, c.Email))
-            .ToListAsync();
-
-    private async Task<HashSet<int>> BirthdayCustomerIdsAsync()
-    {
-        int month = ShopClock.Now.Month;   // local (Manila) month
-
-        return (await _db.CustomerOccasions
-                .AsNoTracking()
-                .Where(o => o.OccasionType == "Birthday" && o.OccasionDate.Month == month)
-                .Select(o => o.CustomerId)
-                .ToListAsync())
-            .ToHashSet();
-    }
-
-    private static List<Member> Filter(
-        List<Member> members, string audience, string channel,
-        Dictionary<int, string> segments, HashSet<int> birthdays)
-    {
-        IEnumerable<Member> query = audience switch
-        {
-            AllAudience => members,
-            BirthdayAudience => members.Where(m => birthdays.Contains(m.CustomerId)),
-            _ => members.Where(m => segments.TryGetValue(m.CustomerId, out var s) && s == audience)
-        };
-
-        // Only customers the channel can actually reach.
-        query = channel switch
-        {
-            "SMS" => query.Where(m => !string.IsNullOrWhiteSpace(m.ContactNumber)),
-            "Email" => query.Where(m => m.Email.Contains('@')),
-            _ => query
-        };
-
-        return query.ToList();
     }
 
     // =============================================================
@@ -341,8 +284,7 @@ public class CampaignsController : ControllerBase
     {
         int count = c.Status == "Sent"
             ? c.RecipientCount
-            : Filter(await ConsentingCustomersAsync(), c.Audience, c.Channel,
-                await CustomerSegments.ForShopAsync(_db), await BirthdayCustomerIdsAsync()).Count;
+            : (await CampaignAudience.LoadAsync(_db)).Filter(c.Audience, c.Channel).Count;
 
         return ToDto(c, count, await UserNamesAsync(new[] { c.CreatedByUserId, c.SentByUserId }));
     }
