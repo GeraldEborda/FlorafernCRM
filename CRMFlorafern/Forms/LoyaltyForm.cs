@@ -17,7 +17,6 @@ namespace CRMFlorafern
     /// Loyalty &amp; Rewards: Dashboard (points issued/redeemed + customer profiles),
     /// Rewards Management (catalog, Owner/Manager can add/edit/deactivate; any staff member can
     /// redeem an active reward for a customer), and Point History (sales plus reward claims).
-    /// Place in: CRMFlorafern.winforms/Forms/LoyaltyForm.cs
     /// Create it with:  new LoyaltyForm(apiClient, sessionContext)
     /// </summary>
     public class LoyaltyForm : Form
@@ -188,7 +187,6 @@ namespace CRMFlorafern
 
             btnAddReward.Visible = tab == 1 && CanManage;
 
-            FloraTheme.StylePrimary(tab == 0 ? btnDashboard : btnDashboard);
             foreach (var (btn, idx) in new[] { (btnDashboard, 0), (btnRewards, 1), (btnHistory, 2) })
             {
                 if (idx == tab) FloraTheme.StylePrimary(btn);
@@ -532,7 +530,6 @@ namespace CRMFlorafern
                     Subtitle = FloraTheme.Money(p.TotalSpent) + " total spent",
                     RightText = $"{p.CurrentPoints:N0} pts",
                     RightColor = FloraTheme.Primary,
-                    PillText = p.MaxTier ? string.Empty : string.Empty,
                     Progress = (float)(p.ProgressPercent / 100.0)
                 };
 

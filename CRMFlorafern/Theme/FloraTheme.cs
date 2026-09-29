@@ -10,7 +10,6 @@ namespace CRMFlorafern.Theme
     /// <summary>
     /// Central palette + styling helpers so every Florafern screen looks the same.
     /// Palette follows the UI/UX prototype (violet) and your MainForm.
-    /// Place in: CRMFlorafern.winforms/Theme/FloraTheme.cs
     /// </summary>
     public static class FloraTheme
     {

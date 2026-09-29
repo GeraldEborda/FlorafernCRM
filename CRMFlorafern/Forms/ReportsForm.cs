@@ -18,7 +18,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Reports (Owner / Manager): pick a category and report type, choose the dates, Generate,
     /// then look at the summary tiles, chart and table, Export CSV or Print.
-    /// Place in: CRMFlorafern.winforms/Forms/ReportsForm.cs
     /// Create it with:  new ReportsForm(apiClient, sessionContext)
     /// </summary>
     public class ReportsForm : Form

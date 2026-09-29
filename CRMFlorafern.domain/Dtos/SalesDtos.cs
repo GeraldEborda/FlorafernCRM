@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace CRMFlorafern.domain.Dtos;
 
-// Place in: CRMFlorafern.domain/Dtos/SalesDtos.cs
 // NOTE: CreateSaleRequest now lives here. Delete the old CreateSaleRequest / CreateSaleItemRequest
 // classes from the old SalesController.cs and the old SaleItemRequest from SalesForm.cs
 // (both files are replaced by the new versions, so this happens automatically).

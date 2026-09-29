@@ -10,7 +10,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Shows one retention action in detail: why it is recommended (basis), what to do,
     /// a ready-to-use message and the list of customers to contact.
-    /// Place in: CRMFlorafern.winforms/Forms/ActionDetailForm.cs
     /// </summary>
     public class ActionDetailForm : Form
     {

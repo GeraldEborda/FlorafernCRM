@@ -11,7 +11,6 @@ namespace CRMFlorafern.Components
 {
     /// <summary>
     /// Simple violet bar chart with grid lines and labels (used by the Reports screen).
-    /// Place in: CRMFlorafern.winforms/Components/BarChart.cs
     /// </summary>
     public sealed class BarChart : Control
     {

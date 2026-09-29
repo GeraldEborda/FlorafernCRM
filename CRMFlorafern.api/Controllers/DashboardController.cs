@@ -13,7 +13,6 @@ namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
 /// Numbers for the Dashboard screen (same for Owner, Manager and Florist).
-/// Place in: CRMFlorafern.api/Controllers/DashboardController.cs
 /// </summary>
 [ApiController]
 [Route("api/dashboard")]

@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CRMFlorafern.api.Controllers
 {
     /// <summary>
-    /// Sales transactions. Place in: CRMFlorafern.api/Controllers/SalesController.cs (replaces the old one).
+    /// Sales transactions.
     /// </summary>
     [ApiController]
     [Route("api/[controller]")]

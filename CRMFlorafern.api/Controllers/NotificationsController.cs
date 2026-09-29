@@ -16,7 +16,6 @@ namespace CRMFlorafern.api.Controllers;
 ///     to marketing messages (pending ones that no longer qualify are removed)
 ///   - a customer who has owed money for more than 14 days (a service message: no consent needed)
 /// Each one is created only once (DedupeKey).
-/// Place in: CRMFlorafern.api/Controllers/NotificationsController.cs
 /// </summary>
 [ApiController]
 [Route("api/notifications")]

@@ -11,7 +11,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Review the reminder message for an occasion, copy it, and record it as sent.
     /// (Florafern does not send SMS or email by itself - the team sends the message and records it here.)
-    /// Place in: CRMFlorafern.winforms/Forms/SendReminderForm.cs
     /// </summary>
     public class SendReminderForm : Form
     {

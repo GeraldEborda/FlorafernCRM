@@ -14,7 +14,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Redeem a loyalty reward for a customer: pick the customer (same search list as New Sale),
     /// see their points, and spend them on the reward. Redeem is only enabled when they can afford it.
-    /// Place in: CRMFlorafern.winforms/Forms/RedeemRewardForm.cs
     /// </summary>
     public class RedeemRewardForm : Form
     {

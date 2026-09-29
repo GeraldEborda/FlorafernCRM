@@ -20,7 +20,6 @@ namespace CRMFlorafern.infrastructure.data;
 /// Runs once per shop (the caller selects the shop through ITenantContext first). Bigger plans get a
 /// bigger shop, and an Enterprise shop's sales are spread over its branches.
 /// It only runs when the shop has fewer sales than its minimum, and never deletes anything.
-/// Place in: CRMFlorafern.infrastructure/data/DemoDataSeeder.cs
 /// </summary>
 public static class DemoDataSeeder
 {

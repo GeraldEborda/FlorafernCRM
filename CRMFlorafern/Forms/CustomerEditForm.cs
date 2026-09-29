@@ -17,7 +17,6 @@ namespace CRMFlorafern
     /// Important Occasions and Consent (as in the prototype).
     /// The form saves through the API itself and stays open if the save fails,
     /// so the user never loses what they typed.
-    /// Place in: CRMFlorafern.winforms/Forms/CustomerEditForm.cs
     /// </summary>
     public class CustomerEditForm : Form
     {
@@ -83,6 +82,12 @@ namespace CRMFlorafern
 
         /// <summary>The saved customer's id (valid when DialogResult is OK).</summary>
         public int SavedCustomerId { get; private set; }
+
+        /// <summary>
+        /// Set (with DialogResult Cancel) when the number already belonged to an active customer and the user
+        /// chose to open that customer's record instead of adding a new one.
+        /// </summary>
+        public int? ExistingCustomerId { get; private set; }
 
         // =========================================================
         // CONSTRUCTORS
@@ -615,6 +620,25 @@ namespace CRMFlorafern
                 ApiResult<CustomerDetailDto> result = _existing == null
                     ? await _service.CreateAsync(request)
                     : await _service.UpdateAsync(_existing.CustomerId, request);
+
+                if (!result.Success && CustomerService.DuplicateFrom(result) is DuplicateCustomerDto duplicate)
+                {
+                    var answer = MessageBox.Show(
+                        this,
+                        $"{duplicate.CustomerName} already has this number. Open that customer's record instead?",
+                        "Customer already exists",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question);
+
+                    // No: stay here so the number can be corrected.
+                    if (answer == DialogResult.Yes)
+                    {
+                        ExistingCustomerId = duplicate.CustomerId;
+                        DialogResult = DialogResult.Cancel;
+                    }
+
+                    return;
+                }
 
                 if (!result.Success)
                 {

@@ -15,7 +15,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Sales Transactions: history of all sales + "New Sale" button.
-    /// Place in: CRMFlorafern.winforms/Forms/SalesForm.cs  (replaces the old SalesForm.cs completely)
     /// Create it with:  new SalesForm(apiClient, sessionContext)
     /// </summary>
     public class SalesForm : Form

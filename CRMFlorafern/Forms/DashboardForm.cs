@@ -15,7 +15,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Dashboard: 8 statistic tiles, Sales Overview line chart, Customer Mix donut,
     /// Upcoming Occasions, Top Customers and Recent Transactions.
-    /// Place in: CRMFlorafern.winforms/Forms/DashboardForm.cs  (replaces your current DashboardForm.cs)
     /// MainForm opens it with:  new DashboardForm(_api, _session)
     /// </summary>
     public class DashboardForm : Form

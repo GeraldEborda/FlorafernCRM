@@ -5,7 +5,6 @@ namespace CRMFlorafern.domain.Entities
     /// <summary>
     /// One inquiry, complaint, or feedback entry. Works for existing customers (CustomerId set)
     /// and walk-ins / callers who are not yet customers (CustomerId null, contact info kept as text).
-    /// Place in: CRMFlorafern.domain/Entities/CustomerFeedback.cs
     /// </summary>
     public class CustomerFeedback : ITenantOwned
     {

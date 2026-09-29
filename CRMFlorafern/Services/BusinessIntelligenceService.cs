@@ -4,7 +4,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Business intelligence API call. Place in: CRMFlorafern.winforms/Services/BusinessIntelligenceService.cs</summary>
+    /// <summary>Business intelligence API call.</summary>
     public class BusinessIntelligenceService
     {
         private readonly HttpClient _http;

@@ -13,7 +13,6 @@ namespace CRMFlorafern
     /// Settings: Profile and Password are fully functional (saved through the API).
     /// Notifications and Privacy are shown for completeness, matching the prototype, but are
     /// not wired to the database yet - there is no notification-preferences table.
-    /// Place in: CRMFlorafern.winforms/Forms/SettingsForm.cs
     /// Create it with:  new SettingsForm(apiClient, sessionContext)
     ///
     /// passwordChangeRequired: shown as its own window before the main window (a seeded account's first

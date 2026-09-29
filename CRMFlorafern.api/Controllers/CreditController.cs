@@ -8,6 +8,7 @@ using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,7 +17,6 @@ namespace CRMFlorafern.api.Controllers;
 /// <summary>
 /// Credit &amp; Balances. Florists can view; only Owner and Manager can Pay or Settle
 /// (enforced again per-action below, on top of the class-level attribute).
-/// Place in: CRMFlorafern.api/Controllers/CreditController.cs
 /// </summary>
 [ApiController]
 [Route("api/credit")]
@@ -26,11 +26,13 @@ public class CreditController : ControllerBase
     private const int OverdueAfterDays = 14;
 
     private readonly CrmDbContext _db;
+    private readonly ITenantContext _tenant;
     private readonly AuditLogger _audit;
 
-    public CreditController(CrmDbContext db, AuditLogger audit)
+    public CreditController(CrmDbContext db, ITenantContext tenant, AuditLogger audit)
     {
         _db = db;
+        _tenant = tenant;
         _audit = audit;
     }
 
@@ -177,12 +179,17 @@ public class CreditController : ControllerBase
         if (note != null && note.Length > 300)
             return BadRequest(new { message = "The note must be 300 characters or fewer." });
 
+        var (branch, branchError) = await ResolveBranchAsync(request.BranchId);
+        if (branchError != null)
+            return BadRequest(new { message = branchError });
+
         decimal before = customer.OutstandingBalance;
         customer.OutstandingBalance -= request.Amount;
 
         var payment = new CreditPayment
         {
             CustomerId = customerId,
+            BranchId = branch!.BranchId,
             Kind = "Payment",
             Amount = request.Amount,
             BalanceBefore = before,
@@ -227,11 +234,16 @@ public class CreditController : ControllerBase
         if (note != null && note.Length > 300)
             return BadRequest(new { message = "The note must be 300 characters or fewer." });
 
+        var (branch, branchError) = await ResolveBranchAsync(request?.BranchId);
+        if (branchError != null)
+            return BadRequest(new { message = branchError });
+
         decimal before = customer.OutstandingBalance;
 
         var payment = new CreditPayment
         {
             CustomerId = customerId,
+            BranchId = branch!.BranchId,
             Kind = "Settle",
             Amount = before,
             BalanceBefore = before,
@@ -257,6 +269,28 @@ public class CreditController : ControllerBase
     // =============================================================
     // helpers
     // =============================================================
+
+    /// <summary>
+    /// Where the payment is recorded, with the same rule as a new sale: staff tied to a branch always use
+    /// their own; otherwise the requested branch, or the working branch when none is given. It must exist
+    /// in the shop (the tenant filter) and be active.
+    /// </summary>
+    private async Task<(Branch? Branch, string? Error)> ResolveBranchAsync(int? requestedBranchId)
+    {
+        int? branchId = _tenant.IsBranchRestricted
+            ? _tenant.BranchId
+            : requestedBranchId ?? _tenant.BranchId;
+
+        var branch = await _db.Branches.FirstOrDefaultAsync(b => b.BranchId == branchId);
+
+        if (branch == null)
+            return (null, "Branch not found.");
+
+        if (!branch.IsActive)
+            return (null, $"{branch.Name} is inactive. Choose another branch.");
+
+        return (branch, null);
+    }
 
     /// <summary>
     /// Pays down each unpaid sale (oldest first) so per-sale balances stay correct too.

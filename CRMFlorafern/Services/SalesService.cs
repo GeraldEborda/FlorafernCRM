@@ -6,7 +6,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Sales + product API calls. Place in: CRMFlorafern.winforms/Services/SalesService.cs</summary>
+    /// <summary>Sales + product API calls.</summary>
     public class SalesService
     {
         private readonly HttpClient _http;

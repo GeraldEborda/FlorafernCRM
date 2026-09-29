@@ -5,7 +5,6 @@ namespace CRMFlorafern.domain.Entities
     /// <summary>
     /// One redeemable reward in the Loyalty catalog (e.g. "Free Bud Vase - 50 pts").
     /// ClaimedCount is incremented when staff mark a reward as given to a customer.
-    /// Place in: CRMFlorafern.domain/Entities/LoyaltyReward.cs
     /// </summary>
     public class LoyaltyReward : ITenantOwned
     {

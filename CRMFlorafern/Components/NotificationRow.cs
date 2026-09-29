@@ -9,7 +9,6 @@ namespace CRMFlorafern.Components
 {
     /// <summary>
     /// One notification card (tinted by type): icon, title, status pill, message, date and "View" link.
-    /// Place in: CRMFlorafern.winforms/Components/NotificationRow.cs
     /// </summary>
     public sealed class NotificationRow : Control
     {

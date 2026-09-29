@@ -10,7 +10,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Log a new Inquiry, Complaint, or Feedback entry.
-    /// Place in: CRMFlorafern.winforms/Forms/NewFeedbackForm.cs
     /// </summary>
     public class NewFeedbackForm : Form
     {

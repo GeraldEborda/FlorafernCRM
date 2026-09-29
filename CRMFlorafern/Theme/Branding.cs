@@ -10,7 +10,6 @@ namespace CRMFlorafern.Theme
     /// <summary>
     /// The Florafern lotus logo, embedded in the app (no image files to add to the project).
     /// Use it everywhere:  Branding.LogoAt(48)  or  Branding.AppIcon.
-    /// Place in: CRMFlorafern.winforms/Theme/Branding.cs
     /// </summary>
     public static class Branding
     {

@@ -21,7 +21,6 @@ namespace CRMFlorafern
     ///        new TermsForm(api, blockingMode: false)
     ///    Shown the same way as any other MainForm module (TopLevel = false).
     ///
-    /// Place in: CRMFlorafern.winforms/Forms/TermsForm.cs
     /// </summary>
     public class TermsForm : Form
     {

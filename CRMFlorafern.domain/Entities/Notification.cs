@@ -5,7 +5,6 @@ namespace CRMFlorafern.domain.Entities
     /// <summary>
     /// One notification in the Notifications screen: an upcoming birthday / anniversary,
     /// an overdue balance, or a system message. Reminders that were sent are kept here as history.
-    /// Place in: CRMFlorafern.domain/Entities/Notification.cs
     /// </summary>
     public class Notification : ITenantOwned
     {

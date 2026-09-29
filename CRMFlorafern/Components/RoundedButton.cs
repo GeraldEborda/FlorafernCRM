@@ -11,7 +11,6 @@ namespace CRMFlorafern.Components
     /// A normal Button that draws itself with rounded corners.
     /// Use FloraTheme.StylePrimary / StyleSecondary / StyleDanger on it as before.
     /// Text with "&amp;" (like "Terms &amp; Conditions") is drawn as-is.
-    /// Place in: CRMFlorafern.winforms/Components/RoundedButton.cs
     /// </summary>
     public class RoundedButton : Button
     {

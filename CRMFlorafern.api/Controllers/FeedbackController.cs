@@ -12,7 +12,6 @@ namespace CRMFlorafern.api.Controllers;
 /// <summary>
 /// Feedback &amp; Inquiries: Inquiry, Complaint, or Feedback entries.
 /// Florists can create and view; only Owner and Manager can resolve or change status.
-/// Place in: CRMFlorafern.api/Controllers/FeedbackController.cs
 /// </summary>
 [ApiController]
 [Route("api/feedback")]

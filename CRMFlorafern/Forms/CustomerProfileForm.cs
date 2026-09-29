@@ -15,7 +15,6 @@ namespace CRMFlorafern
     /// Customer profile opened by the "View" button (replaces the fake read-only edit form).
     /// Shows contact details, purchase totals, preferences, occasions and purchase history,
     /// with Edit / + Sale / Activate-Deactivate buttons depending on the user's role.
-    /// Place in: CRMFlorafern.winforms/Forms/CustomerProfileForm.cs
     /// </summary>
     public class CustomerProfileForm : Form
     {

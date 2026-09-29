@@ -15,7 +15,6 @@ namespace CRMFlorafern.Components
     /// Values are stored as comma-separated text, e.g. "Roses, Tulips".
     /// Older free-text values that do not match a chip are kept and saved back,
     /// so no existing data is lost.
-    /// Place in: CRMFlorafern.winforms/Components/ChipPicker.cs  (replaces the previous version)
     /// </summary>
     public sealed class ChipPicker : Control
     {

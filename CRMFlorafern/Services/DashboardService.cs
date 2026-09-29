@@ -4,7 +4,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Loads the dashboard numbers. Place in: CRMFlorafern.winforms/Services/DashboardService.cs</summary>
+    /// <summary>Loads the dashboard numbers.</summary>
     public class DashboardService
     {
         private readonly HttpClient _http;

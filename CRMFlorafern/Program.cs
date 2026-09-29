@@ -11,7 +11,8 @@ namespace CRMFlorafern
         {
             ApplicationConfiguration.Initialize();
 
-            var api = new Services.ApiClient("https://localhost:7044/");
+            // The API address comes from appsettings.json (copied next to the .exe).
+            var api = new Services.ApiClient(Services.AppSettings.LoadApiBaseUrl());
 
             // Sign in -> change a seeded password (first time only) -> agree to Terms (first time only)
             // -> use the app -> (Sign Out) -> sign in again.

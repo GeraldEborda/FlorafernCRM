@@ -3,7 +3,6 @@ using System.Collections.Generic;
 
 namespace CRMFlorafern.domain.Dtos;
 
-// Place in: CRMFlorafern.domain/Dtos/FeedbackDtos.cs
 
 public class FeedbackSummaryDto
 {

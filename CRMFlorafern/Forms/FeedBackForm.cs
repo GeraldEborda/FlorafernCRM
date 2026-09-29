@@ -15,7 +15,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Feedback &amp; Inquiries: Inquiry / Complaint / Feedback entries.
     /// Florists can log and view; only Owner and Manager can update status / resolve.
-    /// Place in: CRMFlorafern.winforms/Forms/FeedbackForm.cs
     /// Create it with:  new FeedbackForm(apiClient, sessionContext)
     /// </summary>
     public class FeedbackForm : Form

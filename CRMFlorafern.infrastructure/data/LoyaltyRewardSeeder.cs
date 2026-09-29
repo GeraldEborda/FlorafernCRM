@@ -7,7 +7,6 @@ namespace CRMFlorafern.infrastructure.data;
 /// <summary>
 /// Adds the starter reward catalog (matches the prototype) to the current shop the first time the app runs.
 /// Never touches the shop's rewards again once it has some. The caller selects the shop through ITenantContext.
-/// Place in: CRMFlorafern.infrastructure/data/LoyaltyRewardSeeder.cs
 /// </summary>
 public static class LoyaltyRewardSeeder
 {

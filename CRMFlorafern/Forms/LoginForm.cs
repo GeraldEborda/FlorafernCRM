@@ -17,7 +17,6 @@ namespace CRMFlorafern.Forms
     ///     using var login = new Forms.LoginForm(api);
     ///     if (login.ShowDialog() != DialogResult.OK || login.Session is null) return;
     ///
-    /// Place in: CRMFlorafern.winforms/Forms/LoginForm.cs
     /// (replaces your current LoginForm.cs - if you also have LoginForm.Designer.cs, delete it,
     ///  and keep a copy of the old file until you have tried this one.)
     /// </summary>

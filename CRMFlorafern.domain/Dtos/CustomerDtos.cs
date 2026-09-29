@@ -6,7 +6,6 @@ namespace CRMFlorafern.domain.Dtos;
 
 // =============================================================
 // Shared between CRMFlorafern.api and CRMFlorafern.winforms.
-// Place in: CRMFlorafern.domain/Dtos/CustomerDtos.cs
 // =============================================================
 
 /// <summary>One row in the Customers grid (includes purchase aggregates).</summary>
@@ -88,6 +87,16 @@ public class PurchaseHistoryItemDto
 
     [JsonIgnore]
     public string Reference => $"TXN-{SalesTransactionId:D6}";
+}
+
+/// <summary>
+/// 409 answer to POST api/customers: an active customer in the shop already has that contact number.
+/// </summary>
+public class DuplicateCustomerDto
+{
+    public string Message { get; set; } = string.Empty;
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
 }
 
 /// <summary>

@@ -22,4 +22,9 @@
 	<RootNamespace>CRMFlorafern</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+	<!-- ApiBaseUrl: the address of CRMFlorafern.api (Services/AppSettings). -->
+	<None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

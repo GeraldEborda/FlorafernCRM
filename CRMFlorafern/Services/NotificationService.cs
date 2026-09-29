@@ -5,7 +5,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Notification API calls. Place in: CRMFlorafern.winforms/Services/NotificationService.cs</summary>
+    /// <summary>Notification API calls.</summary>
     public class NotificationService
     {
         private readonly HttpClient _http;

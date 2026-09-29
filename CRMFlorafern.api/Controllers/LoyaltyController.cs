@@ -17,7 +17,6 @@ namespace CRMFlorafern.api.Controllers;
 /// Loyalty &amp; Rewards. Point history comes from the sales table (every sale records points earned
 /// and, if used at the POS, points redeemed) plus RewardRedemptions (rewards claimed for points).
 /// Only Owner and Manager can add or change rewards; any staff member can redeem one for a customer.
-/// Place in: CRMFlorafern.api/Controllers/LoyaltyController.cs
 /// </summary>
 [ApiController]
 [Route("api/loyalty")]

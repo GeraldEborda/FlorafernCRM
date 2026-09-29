@@ -5,7 +5,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Account (profile / password / terms) API calls. Place in: CRMFlorafern.winforms/Services/AccountService.cs</summary>
+    /// <summary>Account (profile / password / terms) API calls.</summary>
     public class AccountService
     {
         private readonly HttpClient _http;

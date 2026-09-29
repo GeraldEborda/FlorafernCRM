@@ -16,6 +16,9 @@ namespace CRMFlorafern.Services
 
         /// <summary>The HTTP status of a failed call; null when the API could not be reached.</summary>
         public HttpStatusCode? StatusCode { get; set; }
+
+        /// <summary>The raw body of a failed call, for answers that carry more than a message (e.g. a 409).</summary>
+        public string? ErrorBody { get; set; }
     }
 
     public class ApiResult<T> : ApiResult
@@ -26,7 +29,6 @@ namespace CRMFlorafern.Services
     /// <summary>
     /// One place that sends a request to the API and turns the answer (or the error)
     /// into an ApiResult. Every service (customers, dashboard, sales...) uses it.
-    /// Place in: CRMFlorafern.winforms/Services/ApiCall.cs
     /// </summary>
     public static class ApiCall
     {
@@ -75,11 +77,14 @@ namespace CRMFlorafern.Services
 
                 if (!response.IsSuccessStatusCode)
                 {
+                    string body = await response.Content.ReadAsStringAsync();
+
                     return new ApiResult<T>
                     {
                         Success = false,
-                        Message = await ReadErrorAsync(response),
-                        StatusCode = response.StatusCode
+                        Message = ReadError(response, body),
+                        StatusCode = response.StatusCode,
+                        ErrorBody = body
                     };
                 }
 
@@ -119,15 +124,13 @@ namespace CRMFlorafern.Services
             }
         }
 
-        private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
+        private static string ReadError(HttpResponseMessage response, string body)
         {
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 return "Your session has expired. Please sign in again.";
 
             // 403 bodies explain themselves ("…is not included in your plan", "subscription has expired"),
             // so they fall through to the message below; the generic text is only a fallback.
-            string body = await response.Content.ReadAsStringAsync();
-
             if (!string.IsNullOrWhiteSpace(body))
             {
                 try

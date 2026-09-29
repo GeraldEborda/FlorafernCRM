@@ -8,7 +8,6 @@ namespace CRMFlorafern.Components
 {
     /// <summary>
     /// "1 Customer - 2 Items - 3 Payment - 4 Loyalty - 5 Confirm" progress bar of the New Sale screen.
-    /// Place in: CRMFlorafern.winforms/Components/StepIndicator.cs
     /// </summary>
     public sealed class StepIndicator : Control
     {

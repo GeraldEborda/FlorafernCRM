@@ -18,7 +18,6 @@ namespace CRMFlorafern.Theme
     ///   E x y w h         ellipse outline
     ///   A x y w h a s     arc of an ellipse (start angle, sweep)
     /// Use:  IconPainter.Draw(g, IconKind.Home, new RectangleF(10, 10, 18, 18), Color.Gray);
-    /// Place in: CRMFlorafern.winforms/Theme/IconPainter.cs  (replaces the previous version: adds Cake and Heart)
     /// </summary>
     public static class IconPainter
     {

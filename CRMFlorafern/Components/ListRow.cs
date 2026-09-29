@@ -9,7 +9,6 @@ namespace CRMFlorafern.Components
     /// <summary>
     /// One painted row for dashboard lists: colored badge or rank circle on the left,
     /// title + subtitle, optional amount and status pill on the right, optional progress bar.
-    /// Place in: CRMFlorafern.winforms/Components/ListRow.cs
     /// </summary>
     public sealed class ListRow : Control
     {

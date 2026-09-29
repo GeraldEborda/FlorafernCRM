@@ -5,7 +5,6 @@ namespace CRMFlorafern.domain.Entities
     /// <summary>
     /// One loyalty reward claimed by a customer (points spent outside a sale).
     /// Kept as history so Point History and "Points Redeemed" include reward claims.
-    /// Place in: CRMFlorafern.domain/Entities/RewardRedemption.cs
     /// </summary>
     public class RewardRedemption : ITenantOwned
     {

@@ -10,7 +10,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Add / Edit a loyalty reward.
-    /// Place in: CRMFlorafern.winforms/Forms/RewardEditForm.cs
     /// </summary>
     public class RewardEditForm : Form
     {

@@ -3,7 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace CRMFlorafern.domain.Dtos;
 
-// Place in: CRMFlorafern.domain/Dtos/NotificationDtos.cs
 
 /// <summary>One birthday / anniversary in the Occasions &amp; Reminders screen.</summary>
 public class OccasionReminderDto

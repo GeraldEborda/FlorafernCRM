@@ -10,13 +10,13 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// "Record Payment" / "Settle Balance" dialog for one customer.
-    /// Place in: CRMFlorafern.winforms/Forms/RecordPaymentForm.cs
     /// </summary>
     public class RecordPaymentForm : Form
     {
         private readonly CreditService _service;
         private readonly CreditAccountDto _account;
         private readonly bool _settleMode;
+        private readonly int? _branchId;
 
         private readonly RoundedTextBox txtAmount = new();
         private readonly RoundedTextBox txtNote = new();
@@ -24,11 +24,13 @@ namespace CRMFlorafern
         private readonly RoundedButton btnCancel = new();
         private readonly Label lblError = new();
 
-        public RecordPaymentForm(CreditService service, CreditAccountDto account, bool settleMode)
+        /// <param name="branchId">Branch that receives the money (the header's branch picker); null = the user's own branch.</param>
+        public RecordPaymentForm(CreditService service, CreditAccountDto account, bool settleMode, int? branchId)
         {
             _service = service;
             _account = account;
             _settleMode = settleMode;
+            _branchId = branchId;
 
             BuildUi();
         }
@@ -174,8 +176,8 @@ namespace CRMFlorafern
             try
             {
                 var result = _settleMode
-                    ? await _service.SettleAsync(_account.CustomerId, note)
-                    : await _service.PayAsync(_account.CustomerId, amount, note);
+                    ? await _service.SettleAsync(_account.CustomerId, note, _branchId)
+                    : await _service.PayAsync(_account.CustomerId, amount, note, _branchId);
 
                 if (!result.Success)
                 {

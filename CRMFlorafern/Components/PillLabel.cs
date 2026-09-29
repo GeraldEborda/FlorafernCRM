@@ -7,7 +7,6 @@ namespace CRMFlorafern.Components
 {
     /// <summary>
     /// Rounded status badge ("active", "inactive", ...).
-    /// Place in: CRMFlorafern.winforms/Components/PillLabel.cs
     /// </summary>
     public sealed class PillLabel : Control
     {

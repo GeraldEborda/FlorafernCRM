@@ -15,7 +15,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Notifications: upcoming birthdays / anniversaries, overdue balances and system messages.
-    /// Place in: CRMFlorafern.winforms/Forms/NotificationsForm.cs
     /// Create it with:  new NotificationsForm(apiClient, sessionContext)
     /// </summary>
     public class NotificationsForm : Form

@@ -16,7 +16,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Customer Management screen.
-    /// Place in: CRMFlorafern.winforms/Forms/CustomersForm.cs  (replaces the previous version)
     ///
     /// Create it with:  new CustomersForm(apiClient, sessionContext)
     /// Subscribe to NewSaleRequested in MainForm to open the New Sale screen.
@@ -759,6 +758,23 @@ namespace CRMFlorafern
             {
                 _pendingSelectId = dialog.SavedCustomerId;
                 await LoadCustomersAsync();
+            }
+            else if (dialog.ExistingCustomerId is int existingId)
+            {
+                // The number was already on file: go to that customer and open their record instead.
+                _pendingSelectId = existingId;
+                await LoadCustomersAsync();
+
+                if (_all.FirstOrDefault(c => c.CustomerId == existingId) is CustomerListItemDto existing)
+                {
+                    await OpenProfileAsync(existing);
+                }
+                else
+                {
+                    // Hidden by the current filters: still show the record (as the Dashboard does).
+                    using var profile = new CustomerProfileForm(_service, _session, existingId);
+                    profile.ShowDialog(this);
+                }
             }
         }
 

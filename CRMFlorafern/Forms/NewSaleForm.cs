@@ -20,7 +20,6 @@ namespace CRMFlorafern
     /// New Sale Transaction: 1 Customer, 2 Items, 3 Payment, 4 Loyalty, 5 Confirm  -> Sale Complete.
     /// Opened as a dialog:  using var f = new NewSaleForm(api, session, preselectedCustomerId);
     ///                      f.ShowDialog(this);   if (f.SaleCompleted) { ...refresh... }
-    /// Place in: CRMFlorafern.winforms/Forms/NewSaleForm.cs
     /// </summary>
     public class NewSaleForm : Form
     {
@@ -1015,7 +1014,13 @@ namespace CRMFlorafern
         {
             using var dialog = new CustomerEditForm(_customerService);
 
-            if (dialog.ShowDialog(this) != DialogResult.OK)
+            // Saved, or the number was already on file and the user chose that customer: either way,
+            // select them for this sale.
+            int? customerId = dialog.ShowDialog(this) == DialogResult.OK
+                ? dialog.SavedCustomerId
+                : dialog.ExistingCustomerId;
+
+            if (customerId is not int id)
                 return;
 
             var result = await _customerService.GetAllAsync();
@@ -1025,7 +1030,7 @@ namespace CRMFlorafern
                 _customers = result.Data.Where(c => c.IsActive).OrderBy(c => c.FullName).ToList();
                 txtCustomerSearch.Clear();
                 FillCustomerList();
-                SelectCustomer(dialog.SavedCustomerId);
+                SelectCustomer(id);
             }
         }
 

@@ -18,7 +18,6 @@ namespace CRMFlorafern.api.Controllers;
 /// <summary>
 /// Business intelligence for the Owner and Manager: analytics + recommended customer-retention actions.
 /// Every action carries the numbers ("basis") that justify it.
-/// Place in: CRMFlorafern.api/Controllers/BusinessIntelligenceController.cs
 /// </summary>
 [ApiController]
 [Route("api/bi")]

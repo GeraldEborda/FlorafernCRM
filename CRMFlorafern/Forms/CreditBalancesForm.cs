@@ -15,7 +15,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Credit &amp; Balances: outstanding accounts, Pay / Settle (Owner &amp; Manager only), and history.
-    /// Place in: CRMFlorafern.winforms/Forms/CreditBalancesForm.cs
     /// Create it with:  new CreditBalancesForm(apiClient, sessionContext)
     /// </summary>
     public class CreditBalancesForm : Form
@@ -470,7 +469,8 @@ namespace CRMFlorafern
 
         private async Task OpenPaymentAsync(CreditAccountDto account, bool settleMode)
         {
-            using var dialog = new RecordPaymentForm(_service, account, settleMode);
+            // Recorded at the branch picked in the header (like a new sale); null = the user's own branch.
+            using var dialog = new RecordPaymentForm(_service, account, settleMode, _session.ViewBranchId);
 
             if (dialog.ShowDialog(this) == DialogResult.OK)
             {

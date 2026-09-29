@@ -5,7 +5,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Credit &amp; Balances API calls. Place in: CRMFlorafern.winforms/Services/CreditService.cs</summary>
+    /// <summary>Credit &amp; Balances API calls.</summary>
     public class CreditService
     {
         private readonly HttpClient _http;
@@ -23,16 +23,18 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<CreditHistoryDto>(
                 () => _http.GetAsync($"api/credit/{customerId}/history"));
 
-        public Task<ApiResult<CreditHistoryItemDto>> PayAsync(int customerId, decimal amount, string? note) =>
+        /// <param name="branchId">The branch picked in the header; null = the user's working branch.</param>
+        public Task<ApiResult<CreditHistoryItemDto>> PayAsync(int customerId, decimal amount, string? note, int? branchId) =>
             ApiCall.SendAsync<CreditHistoryItemDto>(
                 () => _http.PostAsJsonAsync(
                     $"api/credit/{customerId}/pay",
-                    new RecordPaymentRequest { Amount = amount, Note = note }));
+                    new RecordPaymentRequest { Amount = amount, Note = note, BranchId = branchId }));
 
-        public Task<ApiResult<CreditHistoryItemDto>> SettleAsync(int customerId, string? note) =>
+        /// <param name="branchId">The branch picked in the header; null = the user's working branch.</param>
+        public Task<ApiResult<CreditHistoryItemDto>> SettleAsync(int customerId, string? note, int? branchId) =>
             ApiCall.SendAsync<CreditHistoryItemDto>(
                 () => _http.PostAsJsonAsync(
                     $"api/credit/{customerId}/settle",
-                    new RecordPaymentRequest { Note = note }));
+                    new RecordPaymentRequest { Note = note, BranchId = branchId }));
     }
 }

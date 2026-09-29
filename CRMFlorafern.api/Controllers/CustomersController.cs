@@ -194,6 +194,19 @@ namespace CRMFlorafern.api.Controllers
             if (error != null)
                 return BadRequest(new { message = error });
 
+            // One active record per phone number: offer the existing customer instead of a duplicate.
+            if (await FindActiveByContactAsync(request.ContactNumber) is Customer existing)
+            {
+                string existingName = NameOf(existing);
+
+                return Conflict(new DuplicateCustomerDto
+                {
+                    Message = $"{existingName} already has this number.",
+                    CustomerId = existing.CustomerId,
+                    CustomerName = existingName
+                });
+            }
+
             var customer = new Customer
             {
                 CustomerId = 0,
@@ -301,6 +314,42 @@ namespace CRMFlorafern.api.Controllers
         // =========================================================
 
         private static string NameOf(Customer c) => $"{c.FirstName} {c.LastName}".Trim();
+
+        /// <summary>
+        /// The shop's active customer with the same contact number, compared by digits only so
+        /// "0917 123 4567", "0917-123-4567" and "+63 917 123 4567" all match.
+        /// </summary>
+        private async Task<Customer?> FindActiveByContactAsync(string? contactNumber)
+        {
+            string wanted = ContactDigits(contactNumber);
+
+            // Numbers are stored as typed, so they are compared here rather than in SQL.
+            var candidates = await _context.Customers
+                .AsNoTracking()
+                .Where(c => c.IsActive)
+                .Select(c => new Customer
+                {
+                    CustomerId = c.CustomerId,
+                    FirstName = c.FirstName,
+                    LastName = c.LastName,
+                    ContactNumber = c.ContactNumber
+                })
+                .ToListAsync();
+
+            return candidates
+                .OrderBy(c => c.CustomerId)
+                .FirstOrDefault(c => ContactDigits(c.ContactNumber) == wanted);
+        }
+
+        /// <summary>Digits only; a Philippine +63 prefix becomes the local 0 (639171234567 → 09171234567).</summary>
+        private static string ContactDigits(string? value)
+        {
+            string digits = new((value ?? string.Empty).Where(char.IsDigit).ToArray());
+
+            return digits.Length == 12 && digits.StartsWith("63")
+                ? "0" + digits[2..]
+                : digits;
+        }
 
         /// <summary>For the audit log: which profile fields an edit changed.</summary>
         private static string ChangedFields(

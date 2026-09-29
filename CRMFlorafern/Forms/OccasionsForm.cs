@@ -20,7 +20,6 @@ namespace CRMFlorafern
     /// Occasions &amp; Reminders: upcoming birthdays and anniversaries, filters, a month calendar,
     /// and "Send Reminder" (records the reminder as sent). Occasions with "Remind" off or a customer
     /// without marketing consent show why ("Reminders off" / "No consent") instead of a Send button.
-    /// Place in: CRMFlorafern.winforms/Forms/OccasionsForm.cs
     /// Create it with:  new OccasionsForm(apiClient, sessionContext)
     /// </summary>
     public class OccasionsForm : Form

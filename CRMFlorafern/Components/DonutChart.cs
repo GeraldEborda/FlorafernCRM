@@ -10,7 +10,6 @@ namespace CRMFlorafern.Components
     /// <summary>
     /// Two-segment donut with the total in the middle and a legend underneath
     /// (the "Customer Mix" chart of the prototype).
-    /// Place in: CRMFlorafern.winforms/Components/DonutChart.cs
     /// </summary>
     public sealed class DonutChart : Control
     {

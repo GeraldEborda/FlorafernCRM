@@ -8,7 +8,6 @@ namespace CRMFlorafern.Components
     /// <summary>
     /// White card with rounded corners and a soft border (the "card" look of the prototype).
     /// Put normal controls inside it. CornerColor must match what is behind the card.
-    /// Place in: CRMFlorafern.winforms/Components/CardPanel.cs
     /// </summary>
     public class CardPanel : Panel
     {

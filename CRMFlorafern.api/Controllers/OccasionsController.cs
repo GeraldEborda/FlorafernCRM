@@ -15,7 +15,6 @@ namespace CRMFlorafern.api.Controllers;
 /// <summary>
 /// Occasions &amp; Reminders: birthdays and anniversaries with their next date and reminder status.
 /// A reminder can only be sent when "Remind" is on and the customer has agreed to marketing messages.
-/// Place in: CRMFlorafern.api/Controllers/OccasionsController.cs
 /// </summary>
 [ApiController]
 [Route("api/occasions")]

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 
 namespace CRMFlorafern.domain.Dtos;
 
-// Place in: CRMFlorafern.domain/Dtos/CreditDtos.cs
 
 public class CreditSummaryDto
 {
@@ -60,4 +59,7 @@ public class RecordPaymentRequest
 {
     public decimal Amount { get; set; }
     public string? Note { get; set; }
+
+    /// <summary>Branch that received the money (the header's branch picker); null = the user's working branch.</summary>
+    public int? BranchId { get; set; }
 }

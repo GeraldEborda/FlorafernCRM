@@ -5,7 +5,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Feedback &amp; Inquiries API calls. Place in: CRMFlorafern.winforms/Services/FeedbackService.cs</summary>
+    /// <summary>Feedback &amp; Inquiries API calls.</summary>
     public class FeedbackService
     {
         private readonly HttpClient _http;

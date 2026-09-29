@@ -8,7 +8,6 @@ namespace CRMFlorafern.Components
 {
     /// <summary>
     /// Dashboard tile: colored icon square, big number, caption and small note.
-    /// Place in: CRMFlorafern.winforms/Components/StatCard.cs
     /// </summary>
     public sealed class StatCard : CardPanel
     {

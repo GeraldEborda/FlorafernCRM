@@ -11,7 +11,6 @@ namespace CRMFlorafern.Components
 {
     /// <summary>
     /// Month calendar that shows birthdays and anniversaries (they repeat every year).
-    /// Place in: CRMFlorafern.winforms/Components/OccasionCalendar.cs
     /// </summary>
     public sealed class OccasionCalendar : Control
     {

@@ -16,7 +16,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Business Intelligence (Owner / Manager): analytics from the sales data and
     /// recommended customer-retention actions. Every action shows the data it is based on.
-    /// Place in: CRMFlorafern.winforms/Forms/BusinessIntelligenceForm.cs
     /// Create it with:  new BusinessIntelligenceForm(apiClient, sessionContext)
     /// </summary>
     public class BusinessIntelligenceForm : Form

@@ -10,7 +10,6 @@ namespace CRMFlorafern.Components
     /// <summary>
     /// Clickable product card of the New Sale "Items" step: name, price, "+" button and a
     /// quantity badge once the product is in the order.
-    /// Place in: CRMFlorafern.winforms/Components/ProductTile.cs
     /// </summary>
     public sealed class ProductTile : Control
     {

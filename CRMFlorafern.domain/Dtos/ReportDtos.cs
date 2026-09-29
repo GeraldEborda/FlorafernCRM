@@ -2,7 +2,6 @@
 
 namespace CRMFlorafern.domain.Dtos;
 
-// Place in: CRMFlorafern.domain/Dtos/ReportDtos.cs
 
 /// <summary>
 /// One generated report: 4 summary tiles, a chart and a table.

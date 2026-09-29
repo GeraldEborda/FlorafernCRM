@@ -12,7 +12,6 @@ namespace CRMFlorafern.Components
     /// <summary>
     /// Smooth violet line chart with horizontal grid lines and month labels
     /// (the "Sales Overview" chart of the prototype).
-    /// Place in: CRMFlorafern.winforms/Components/LineChart.cs
     /// </summary>
     public sealed class LineChart : Control
     {

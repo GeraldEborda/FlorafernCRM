@@ -19,7 +19,6 @@ namespace CRMFlorafern.api.Security;
 /// It can be placed on a controller or on a single action (both are checked).
 /// Plan-based limits are a separate attribute: see RequireFeatureAttribute.
 ///
-/// Place in: CRMFlorafern.api/Security/SessionAuthAttribute.cs
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false)]
 public sealed class SessionAuthAttribute : Attribute, IAsyncActionFilter

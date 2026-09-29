@@ -10,7 +10,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Void a sale (Owner/Manager): asks for the reason and explains what is reversed.
-    /// Place in: CRMFlorafern.winforms/Forms/VoidSaleForm.cs
     /// </summary>
     public class VoidSaleForm : Form
     {

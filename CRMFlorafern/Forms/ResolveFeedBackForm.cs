@@ -10,7 +10,6 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Update status / resolve an entry. Owner and Manager only.
-    /// Place in: CRMFlorafern.winforms/Forms/ResolveFeedbackForm.cs
     /// </summary>
     public class ResolveFeedbackForm : Form
     {

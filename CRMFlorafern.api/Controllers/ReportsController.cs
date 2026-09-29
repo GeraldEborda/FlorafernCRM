@@ -20,7 +20,6 @@ namespace CRMFlorafern.api.Controllers;
 ///   customer-growth, top-customers, daily-sales, sales-by-product, payment-methods,
 ///   points-earned, outstanding-balances, reminder-activity
 ///
-/// Place in: CRMFlorafern.api/Controllers/ReportsController.cs
 /// </summary>
 [ApiController]
 [Route("api/reports")]

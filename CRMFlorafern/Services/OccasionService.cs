@@ -6,7 +6,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Occasions &amp; reminders API calls. Place in: CRMFlorafern.winforms/Services/OccasionService.cs</summary>
+    /// <summary>Occasions &amp; reminders API calls.</summary>
     public class OccasionService
     {
         private readonly HttpClient _http;

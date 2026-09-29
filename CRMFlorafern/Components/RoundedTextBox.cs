@@ -13,7 +13,6 @@ namespace CRMFlorafern.Components
     /// (replaces the square black-bordered TextBox).
     /// Works like a TextBox: Text, PlaceholderText, MaxLength, Multiline, ScrollBars,
     /// UseSystemPasswordChar, ReadOnly, Clear(), Focus(), TextChanged.
-    /// Place in: CRMFlorafern.winforms/Components/RoundedTextBox.cs
     /// </summary>
     public class RoundedTextBox : Control
     {

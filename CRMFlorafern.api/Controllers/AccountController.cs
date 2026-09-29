@@ -13,7 +13,6 @@ namespace CRMFlorafern.api.Controllers;
 /// <summary>
 /// The signed-in user's own account: profile, password, and Terms &amp; Conditions.
 /// A separate controller from AuthController so nothing there needs to be touched.
-/// Place in: CRMFlorafern.api/Controllers/AccountController.cs
 /// </summary>
 [ApiController]
 [Route("api/account")]

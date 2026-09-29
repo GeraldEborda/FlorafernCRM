@@ -6,7 +6,7 @@ using CRMFlorafern.domain.Dtos;
 
 namespace CRMFlorafern.Services
 {
-    /// <summary>Loyalty &amp; Rewards API calls. Place in: CRMFlorafern.winforms/Services/LoyaltyService.cs</summary>
+    /// <summary>Loyalty &amp; Rewards API calls.</summary>
     public class LoyaltyService
     {
         private readonly HttpClient _http;

@@ -5,7 +5,6 @@ namespace CRMFlorafern.domain.Entities
     /// <summary>
     /// One payment or adjustment against a customer's outstanding balance.
     /// Kept as history so Credit & Balances can show "Adjustment History" per customer.
-    /// Place in: CRMFlorafern.domain/Entities/CreditPayment.cs
     /// </summary>
     public class CreditPayment : ITenantOwned
     {

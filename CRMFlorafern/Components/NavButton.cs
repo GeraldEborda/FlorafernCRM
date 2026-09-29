@@ -10,7 +10,6 @@ namespace CRMFlorafern.Components
     /// <summary>
     /// Sidebar item: line icon + label, rounded highlight when hovered or active.
     /// "&amp;" in the label (Terms &amp; Conditions) is shown correctly.
-    /// Place in: CRMFlorafern.winforms/Components/NavButton.cs
     /// </summary>
     public sealed class NavButton : Control
     {

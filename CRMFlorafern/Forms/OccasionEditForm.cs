@@ -10,7 +10,6 @@ namespace CRMFlorafern
     /// <summary>
     /// Add or edit one of a customer's occasions (Birthday, Anniversary or Other) in Customer Edit.
     /// Nothing is saved here: the occasion is saved with the customer.
-    /// Place in: CRMFlorafern.winforms/Forms/OccasionEditForm.cs
     /// </summary>
     public class OccasionEditForm : Form
     {

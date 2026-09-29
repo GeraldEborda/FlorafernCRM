@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 
 namespace CRMFlorafern.domain.Dtos;
 
-// Place in: CRMFlorafern.domain/Dtos/DashboardDtos.cs
 
 public class DashboardSummaryDto
 {

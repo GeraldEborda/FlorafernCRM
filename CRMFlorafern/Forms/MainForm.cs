@@ -17,7 +17,6 @@ namespace CRMFlorafern.Forms
 {
     /// <summary>
     /// Application shell: header with logo + user, role-based sidebar, content area.
-    /// Place in: CRMFlorafern.winforms/Forms/MainForm.cs  (replaces the previous version)
     /// </summary>
     public class MainForm : Form
     {
