@@ -91,7 +91,8 @@ namespace CRMFlorafern
         private readonly Label lblPointsCurrent = new();
         private readonly Label lblPointsEarn = new();
         private readonly Label lblPointsNew = new();
-        private readonly CheckBox chkRedeem = new();
+        private readonly Label lblRedeem = new();
+        private readonly NumericUpDown numRedeem = new();
         private readonly Label lblRedeemHint = new();
 
         // page 4: manual discount (needs Manager/Owner approval)
@@ -129,10 +130,16 @@ namespace CRMFlorafern
 
         private decimal Subtotal => _cart.Sum(l => l.Product.UnitPrice * l.Quantity);
 
-        private bool CanRedeem =>
-            _customer != null && _customer.LoyaltyPoints >= 100 && Subtotal >= 100m;
+        /// <summary>
+        /// Most points this sale can use (1 point = ₱1, in steps of 100): the customer's balance and the
+        /// subtotal, whichever is lower, rounded down to 100.
+        /// </summary>
+        private int MaxRedeem =>
+            _customer == null ? 0 : (int)Math.Min(_customer.LoyaltyPoints, Math.Floor(Subtotal)) / 100 * 100;
 
-        private int PointsToRedeem => chkRedeem.Checked && CanRedeem ? 100 : 0;
+        private bool CanRedeem => MaxRedeem >= 100;
+
+        private int PointsToRedeem => Math.Min((int)numRedeem.Value / 100 * 100, MaxRedeem);
 
         /// <summary>What is left after redeeming points; a manual discount applies to this.</summary>
         private decimal AfterPoints => Subtotal - PointsToRedeem;
@@ -332,7 +339,8 @@ namespace CRMFlorafern
             lstCustomers.SelectedIndexChanged += (_, _) =>
             {
                 _customer = lstCustomers.SelectedItem as CustomerListItemDto;
-                chkRedeem.Checked = false;
+                numRedeem.Value = 0;
+                UpdateRedeemLimit();
                 RefreshSummary();
             };
 
@@ -574,13 +582,35 @@ namespace CRMFlorafern
             AddLoyaltyRow(box, "Points Earned from This Purchase", lblPointsEarn, 44);
             AddLoyaltyRow(box, "New Total (if not redeeming)", lblPointsNew, 76);
 
-            chkRedeem.Text = "Redeem 100 points for a " + FloraTheme.Peso + "100 discount";
-            chkRedeem.Font = FloraTheme.Bold(10F);
-            chkRedeem.ForeColor = FloraTheme.TextDark;
-            chkRedeem.AutoSize = true;
-            chkRedeem.UseMnemonic = false;
-            chkRedeem.Location = new Point(4, 116);
-            chkRedeem.CheckedChanged += (_, _) => { RefreshLoyalty(); RefreshDiscount(); RefreshSummary(); };
+            lblRedeem.Text = "Points to redeem (1 point = " + FloraTheme.Peso + "1, in steps of 100)";
+            lblRedeem.Font = FloraTheme.Bold(10F);
+            lblRedeem.ForeColor = FloraTheme.TextDark;
+            lblRedeem.AutoSize = true;
+            lblRedeem.UseMnemonic = false;
+            lblRedeem.Location = new Point(4, 118);
+
+            numRedeem.Font = FloraTheme.Regular(10F);
+            numRedeem.Minimum = 0;
+            numRedeem.Maximum = 0;
+            numRedeem.Increment = 100;
+            numRedeem.ThousandsSeparator = true;
+            numRedeem.TextAlign = HorizontalAlignment.Right;
+            numRedeem.Width = 120;
+            numRedeem.Location = new Point(482, 114);
+            numRedeem.ValueChanged += (_, _) =>
+            {
+                // Typed values snap down to a multiple of 100 (the API only accepts those).
+                decimal snapped = Math.Floor(numRedeem.Value / 100m) * 100m;
+                if (snapped != numRedeem.Value)
+                {
+                    numRedeem.Value = snapped;
+                    return;
+                }
+
+                RefreshLoyalty();
+                RefreshDiscount();
+                RefreshSummary();
+            };
 
             lblRedeemHint.Font = FloraTheme.Regular(9F);
             lblRedeemHint.ForeColor = FloraTheme.TextMuted;
@@ -589,7 +619,8 @@ namespace CRMFlorafern
             lblRedeemHint.Location = new Point(26, 142);
 
             pageLoyalty.Controls.Add(box);
-            pageLoyalty.Controls.Add(chkRedeem);
+            pageLoyalty.Controls.Add(lblRedeem);
+            pageLoyalty.Controls.Add(numRedeem);
             pageLoyalty.Controls.Add(lblRedeemHint);
 
             BuildDiscountSection();
@@ -725,20 +756,33 @@ namespace CRMFlorafern
             lblPointsEarn.ForeColor = FloraTheme.Success;
             lblPointsNew.Text = $"{current + (int)Math.Floor(Subtotal / 100m):N0} pts";
 
-            chkRedeem.Enabled = CanRedeem;
+            UpdateRedeemLimit();
 
             if (!CanRedeem)
             {
-                chkRedeem.Checked = false;
                 lblRedeemHint.Text = current < 100
                     ? $"The customer has {current:N0} points. At least 100 points are needed to redeem."
                     : "The order is too small to use a discount.";
             }
             else
             {
-                lblRedeemHint.Text =
-                    $"The customer has {current:N0} points available. Redeeming uses 100 points and lowers the total by {FloraTheme.Money(100)}.";
+                lblRedeemHint.Text = PointsToRedeem > 0
+                    ? $"Using {PointsToRedeem:N0} of {current:N0} points lowers the total by {FloraTheme.Money(PointsToRedeem)}. " +
+                      $"Up to {MaxRedeem:N0} can be used on this sale."
+                    : $"The customer has {current:N0} points. Up to {MaxRedeem:N0} can be used on this sale (" +
+                      $"{FloraTheme.Money(MaxRedeem)} off).";
             }
+        }
+
+        /// <summary>The redeem box allows 0 to MaxRedeem; lowering the maximum also lowers the chosen amount.</summary>
+        private void UpdateRedeemLimit()
+        {
+            decimal max = MaxRedeem;
+
+            if (numRedeem.Maximum != max)
+                numRedeem.Maximum = max;   // clamps Value when it is higher
+
+            numRedeem.Enabled = CanRedeem;
         }
 
         // ---------------------------------------------------------
@@ -1083,7 +1127,7 @@ namespace CRMFlorafern
                 pair.Value.Invalidate();
             }
 
-            chkRedeem.Checked = chkRedeem.Checked && CanRedeem;
+            UpdateRedeemLimit();   // a smaller cart can lower how many points may be used
             RefreshSummary();
         }
 
@@ -1290,7 +1334,7 @@ namespace CRMFlorafern
 
             if (PointsToRedeem > 0)
             {
-                AddRow(pnlConfirm, ref y, "Points redemption (100 pts)",
+                AddRow(pnlConfirm, ref y, $"Points redemption ({PointsToRedeem:N0} pts)",
                     "-" + FloraTheme.Money(PointsToRedeem), valueColor: FloraTheme.Primary);
             }
 

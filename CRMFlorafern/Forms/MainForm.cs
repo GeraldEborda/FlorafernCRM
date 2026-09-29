@@ -145,6 +145,78 @@ namespace CRMFlorafern.Forms
             ApiCall.ResetSessionEnded();
             ApiCall.SessionEnded += ApiCall_SessionEnded;
             FormClosed += (_, _) => ApiCall.SessionEnded -= ApiCall_SessionEnded;
+
+            // The plan can change while the app is open (the Super Admin upgrades the shop): check again
+            // when a call is refused by the plan, and when the window becomes active - at most once a minute.
+            if (!_session.IsSuperAdmin)
+            {
+                ApiCall.PlanLocked += ApiCall_PlanLocked;
+                FormClosed += (_, _) => ApiCall.PlanLocked -= ApiCall_PlanLocked;
+                Activated += (_, _) => _ = RefreshPlanAsync();
+            }
+        }
+
+        // =========================================================
+        // PLAN REFRESH
+        // =========================================================
+
+        private static readonly TimeSpan PlanCheckInterval = TimeSpan.FromMinutes(1);
+        private DateTime _lastPlanCheckUtc = DateTime.MinValue;
+        private bool _checkingPlan;
+        private PillLabel? _tierPill;
+
+        private void ApiCall_PlanLocked(object? sender, EventArgs e)
+        {
+            if (!IsDisposed)
+                BeginInvoke(() => _ = RefreshPlanAsync());
+        }
+
+        /// <summary>
+        /// Reloads the shop's plan and features (api/auth/me). When they changed, the sidebar locks, the plan
+        /// badge and the open screen follow at once - no need to sign out and in again.
+        /// </summary>
+        private async Task RefreshPlanAsync()
+        {
+            if (_checkingPlan || IsDisposed || DateTime.UtcNow - _lastPlanCheckUtc < PlanCheckInterval)
+                return;
+
+            _checkingPlan = true;
+            _lastPlanCheckUtc = DateTime.UtcNow;
+
+            try
+            {
+                var result = await _api.GetMeAsync();
+                if (!result.Success || result.Data is not LoginResponse me || IsDisposed)
+                    return;
+
+                var features = SessionContext.ParseFeatures(me.Features);
+                SubscriptionTier? tier = Enum.TryParse(me.Tier, out SubscriptionTier t) ? t : null;
+
+                if (tier == _session.Tier && features.SetEquals(_session.Features))
+                    return;
+
+                bool activeWasLocked = activeButton != null && _session.IsModuleLocked(activeButton.Text);
+
+                _session.Tier = tier;
+                _session.Features = features;
+
+                foreach (var button in flpMenu.Controls.OfType<NavButton>())
+                    button.Locked = _session.IsModuleLocked(button.Text);
+
+                if (_tierPill != null && tier is SubscriptionTier newTier)
+                {
+                    (Color fill, Color fore) = TierColors(newTier);
+                    _tierPill.SetPill(newTier.ToString(), fill, fore);
+                }
+
+                // The open screen was a "not in your plan" page (or has just become one): show it again.
+                if (activeButton != null && activeWasLocked != _session.IsModuleLocked(activeButton.Text))
+                    LoadModule(activeButton.Text);
+            }
+            finally
+            {
+                _checkingPlan = false;
+            }
         }
 
         // =========================================================
@@ -293,6 +365,7 @@ namespace CRMFlorafern.Forms
                 (Color tierFill, Color tierFore) = TierColors(tier);
                 tierPill.SetPill(tier.ToString(), tierFill, tierFore);
                 pnlUser.Controls.Add(tierPill);
+                _tierPill = tierPill;   // updated by RefreshPlanAsync when the plan changes
             }
 
             // Added before the user chip so it docks to the chip's left.

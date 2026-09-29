@@ -542,6 +542,9 @@ namespace CRMFlorafern.api.Controllers
 
                 if (Clean(o.PersonAssociated).Length > 150)
                     return "Occasion person names must be 150 characters or fewer.";
+
+                if (NormalizeType(o.OccasionType) == "Other" && Clean(o.PersonAssociated).Length == 0)
+                    return "Please enter the person for an \"Other\" occasion.";
             }
 
             return null;

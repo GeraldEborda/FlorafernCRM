@@ -54,6 +54,10 @@ namespace CRMFlorafern.Services
             return result;
         }
 
+        /// <summary>The signed-in user and their shop's current plan and features (api/auth/me).</summary>
+        public Task<ApiResult<LoginResponse>> GetMeAsync() =>
+            ApiCall.SendAsync<LoginResponse>(() => _http.GetAsync("api/auth/me"));
+
         public void SetToken(string token)
         {
             if (_http.DefaultRequestHeaders.Contains("X-Session-Token"))

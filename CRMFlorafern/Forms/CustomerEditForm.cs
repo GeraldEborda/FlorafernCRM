@@ -47,9 +47,9 @@ namespace CRMFlorafern
 
         // Set only when editing
         private readonly CustomerDetailDto? _existing;
-        private readonly OccasionDto? _birthdayOriginal;
-        private readonly OccasionDto? _anniversaryOriginal;
-        private readonly List<OccasionDto> _preserved = new();
+
+        /// <summary>All the customer's occasions as edited here; saved with the customer (existing ones keep their id).</summary>
+        private readonly List<OccasionDto> _occasions = new();
 
         // Personal
         private readonly RoundedTextBox txtFirstName = new();
@@ -64,13 +64,11 @@ namespace CRMFlorafern
         private readonly ChipPicker _chipArrangements;
         private readonly RoundedTextBox txtNotes = new();
 
-        // Occasions
-        private readonly DateTimePicker dtpBirthday = new();
-        private readonly RoundedTextBox txtBirthdayPerson = new();
-        private readonly CheckBox chkBirthdayRemind = new();
-        private readonly DateTimePicker dtpAnniversary = new();
-        private readonly RoundedTextBox txtAnniversaryPersons = new();
-        private readonly CheckBox chkAnniversaryRemind = new();
+        // Occasions (any number: Birthday, Anniversary, Other)
+        private readonly DataGridView gridOccasions = new();
+        private readonly RoundedButton btnAddOccasion = new();
+        private readonly RoundedButton btnEditOccasion = new();
+        private readonly RoundedButton btnRemoveOccasion = new();
 
         // Consent
         private readonly CheckBox chkPrivacy = new();
@@ -108,31 +106,21 @@ namespace CRMFlorafern
         {
             _existing = existing;
 
-            _birthdayOriginal = existing.Occasions
-                .FirstOrDefault(o => IsType(o, "Birthday"));
-
-            _anniversaryOriginal = existing.Occasions
-                .FirstOrDefault(o => IsType(o, "Anniversary"));
-
-            // Anything that isn't the first birthday / anniversary is sent back
-            // unchanged so editing a customer never deletes other occasions.
-            foreach (var o in existing.Occasions)
+            // Copies, so Cancel leaves the customer's occasions untouched.
+            _occasions.AddRange(existing.Occasions.Select(o => new OccasionDto
             {
-                if (!ReferenceEquals(o, _birthdayOriginal) &&
-                    !ReferenceEquals(o, _anniversaryOriginal))
-                {
-                    _preserved.Add(o);
-                }
-            }
+                OccasionId = o.OccasionId,
+                OccasionType = o.OccasionType,
+                PersonAssociated = o.PersonAssociated,
+                OccasionDate = o.OccasionDate,
+                ReminderEnabled = o.ReminderEnabled
+            }));
 
             Text = "Edit Customer";
             lblHeading.Text = "Edit Customer";
 
             LoadExisting(existing);
         }
-
-        private static bool IsType(OccasionDto o, string type) =>
-            string.Equals(o.OccasionType, type, StringComparison.OrdinalIgnoreCase);
 
         // =========================================================
         // BUILD UI
@@ -237,8 +225,7 @@ namespace CRMFlorafern
         {
             foreach (var box in new[]
             {
-                txtFirstName, txtLastName, txtContact, txtEmail, txtAddress,
-                txtNotes, txtBirthdayPerson, txtAnniversaryPersons
+                txtFirstName, txtLastName, txtContact, txtEmail, txtAddress, txtNotes
             })
             {
                 box.Font = FloraTheme.Regular(10F);
@@ -250,8 +237,6 @@ namespace CRMFlorafern
             txtEmail.MaxLength = 150;
             txtAddress.MaxLength = 300;
             txtNotes.MaxLength = 1000;
-            txtBirthdayPerson.MaxLength = 150;
-            txtAnniversaryPersons.MaxLength = 150;
 
             txtFirstName.PlaceholderText = "Maria";
             txtLastName.PlaceholderText = "Santos";
@@ -259,27 +244,9 @@ namespace CRMFlorafern
             txtEmail.PlaceholderText = "maria@email.com";
             txtAddress.PlaceholderText = "Street, Barangay, City";
             txtNotes.PlaceholderText = "Any allergies, special requests, or staff notes...";
-            txtBirthdayPerson.PlaceholderText = "Customer name";
-            txtAnniversaryPersons.PlaceholderText = "e.g. Maria & Roberto";
 
             txtNotes.Multiline = true;
             txtNotes.ScrollBars = ScrollBars.Vertical;
-
-            foreach (var dtp in new[] { dtpBirthday, dtpAnniversary })
-            {
-                dtp.Format = DateTimePickerFormat.Short;
-                dtp.ShowCheckBox = true;
-                dtp.Checked = false;
-                dtp.Font = FloraTheme.Regular(10F);
-            }
-
-            chkBirthdayRemind.Text = "Send reminder";
-            chkBirthdayRemind.Checked = true;
-            chkBirthdayRemind.AutoSize = true;
-
-            chkAnniversaryRemind.Text = "Send reminder";
-            chkAnniversaryRemind.Checked = true;
-            chkAnniversaryRemind.AutoSize = true;
         }
 
         private Panel NewCard(string title, int y)
@@ -375,40 +342,120 @@ namespace CRMFlorafern
             return y + 24 + picker.Height + 12;
         }
 
+        /// <summary>Any number of birthdays, anniversaries and other occasions, added and edited in OccasionEditForm.</summary>
         private int BuildOccasionsCard(int y)
         {
             var card = NewCard("Important Occasions", y);
 
-            AddOccasionRow(card, "Birthday", "Person", dtpBirthday, txtBirthdayPerson, chkBirthdayRemind, 56);
-            AddOccasionRow(card, "Anniversary", "Persons", dtpAnniversary, txtAnniversaryPersons, chkAnniversaryRemind, 156);
+            FloraTheme.StyleGrid(gridOccasions);
+            gridOccasions.Location = new Point(20, 60);
+            gridOccasions.Size = new Size(InnerW, 170);
+            gridOccasions.AutoGenerateColumns = false;
+            gridOccasions.ReadOnly = true;
+            gridOccasions.MultiSelect = false;
+            gridOccasions.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            gridOccasions.RowTemplate.Height = 34;
 
-            card.Height = 262;
+            foreach (var (header, weight) in new[] { ("TYPE", 22f), ("PERSON", 46f), ("DATE", 20f), ("REMIND", 12f) })
+            {
+                gridOccasions.Columns.Add(new DataGridViewTextBoxColumn
+                {
+                    HeaderText = header,
+                    FillWeight = weight,
+                    AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                    SortMode = DataGridViewColumnSortMode.NotSortable
+                });
+            }
+
+            gridOccasions.SelectionChanged += (_, _) => UpdateOccasionButtons();
+            gridOccasions.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) EditOccasion(); };
+            card.Controls.Add(gridOccasions);
+
+            foreach (var (btn, text, x, primary) in new[]
+            {
+                (btnAddOccasion, "Add Occasion", 20, true),
+                (btnEditOccasion, "Edit", 172, false),
+                (btnRemoveOccasion, "Remove", 264, false)
+            })
+            {
+                btn.Text = text;
+                btn.Size = new Size(text.Length > 6 ? 140 : 80, 34);
+                btn.Location = new Point(x, 242);
+                if (primary) FloraTheme.StylePrimary(btn); else FloraTheme.StyleSecondary(btn);
+                card.Controls.Add(btn);
+            }
+
+            btnAddOccasion.Click += (_, _) => AddOccasion();
+            btnEditOccasion.Click += (_, _) => EditOccasion();
+            btnRemoveOccasion.Click += (_, _) => RemoveOccasion();
+
+            RefreshOccasions();
+
+            card.Height = 296;
             return card.Bottom + 16;
         }
 
-        private static void AddOccasionRow(
-            Control card,
-            string title,
-            string personLabel,
-            DateTimePicker dtp,
-            Control person,
-            CheckBox remind,
-            int y)
+        private void RefreshOccasions(int select = -1)
         {
-            card.Controls.Add(new Label
+            gridOccasions.Rows.Clear();
+
+            foreach (var o in _occasions)
             {
-                Text = title.ToUpperInvariant(),
-                Font = FloraTheme.Bold(8.5F),
-                ForeColor = FloraTheme.Primary,
-                AutoSize = true,
-                Location = new Point(20, y)
-            });
+                string person = string.IsNullOrWhiteSpace(o.PersonAssociated)
+                    ? (string.Equals(o.OccasionType, "Birthday", StringComparison.OrdinalIgnoreCase) ? "(the customer)" : FloraTheme.Dash)
+                    : o.PersonAssociated!;
 
-            AddField(card, "Date (tick to set)", dtp, 20, y + 22, 190);
-            AddField(card, personLabel, person, 232, y + 22, 300);
+                gridOccasions.Rows.Add(o.OccasionType ?? "Other", person, o.OccasionDate.ToString("MMM d, yyyy"), o.ReminderEnabled ? "Yes" : "No");
+            }
 
-            remind.Location = new Point(556, y + 22 + 22 + 10);
-            card.Controls.Add(remind);
+            gridOccasions.ClearSelection();
+
+            if (select >= 0 && select < gridOccasions.Rows.Count)
+                gridOccasions.Rows[select].Selected = true;
+
+            UpdateOccasionButtons();
+        }
+
+        private int SelectedOccasion => gridOccasions.SelectedRows.Count > 0 ? gridOccasions.SelectedRows[0].Index : -1;
+
+        private void UpdateOccasionButtons() =>
+            btnEditOccasion.Enabled = btnRemoveOccasion.Enabled = SelectedOccasion >= 0;
+
+        private void AddOccasion()
+        {
+            using var dialog = new OccasionEditForm();
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+
+            _occasions.Add(dialog.Result);
+            RefreshOccasions(_occasions.Count - 1);
+        }
+
+        private void EditOccasion()
+        {
+            int i = SelectedOccasion;
+            if (i < 0)
+                return;
+
+            using var dialog = new OccasionEditForm(_occasions[i]);
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+
+            _occasions[i] = dialog.Result;
+            RefreshOccasions(i);
+        }
+
+        private void RemoveOccasion()
+        {
+            int i = SelectedOccasion;
+            if (i < 0)
+                return;
+
+            // Removed from the customer when the customer is saved (Cancel keeps it).
+            _occasions.RemoveAt(i);
+            RefreshOccasions(Math.Min(i, _occasions.Count - 1));
         }
 
         private void BuildConsentCard(int y)
@@ -455,31 +502,10 @@ namespace CRMFlorafern
             _chipArrangements.SetFromCsv(c.ArrangementPreferences);
             txtNotes.Text = c.Notes;
 
-            if (_birthdayOriginal != null)
-            {
-                SetDate(dtpBirthday, _birthdayOriginal.OccasionDate);
-                txtBirthdayPerson.Text = _birthdayOriginal.PersonAssociated ?? string.Empty;
-                chkBirthdayRemind.Checked = _birthdayOriginal.ReminderEnabled;
-            }
-
-            if (_anniversaryOriginal != null)
-            {
-                SetDate(dtpAnniversary, _anniversaryOriginal.OccasionDate);
-                txtAnniversaryPersons.Text = _anniversaryOriginal.PersonAssociated ?? string.Empty;
-                chkAnniversaryRemind.Checked = _anniversaryOriginal.ReminderEnabled;
-            }
+            RefreshOccasions();
 
             chkPrivacy.Checked = c.PrivacyConsent;
             chkMarketing.Checked = c.MarketingConsent;
-        }
-
-        private static void SetDate(DateTimePicker dtp, DateTime date)
-        {
-            if (date < dtp.MinDate) date = dtp.MinDate;
-            if (date > dtp.MaxDate) date = dtp.MaxDate;
-
-            dtp.Value = date;
-            dtp.Checked = true;
         }
 
         // =========================================================
@@ -555,36 +581,22 @@ namespace CRMFlorafern
                 PrivacyConsent = chkPrivacy.Checked
             };
 
-            if (dtpBirthday.Checked)
+            // The whole list: occasions left out are removed, new ones (id 0) are added.
+            // A birthday without a person is the customer's own, as before.
+            foreach (var o in _occasions)
             {
-                string person = txtBirthdayPerson.Text.Trim();
+                bool ownBirthday = string.Equals(o.OccasionType, "Birthday", StringComparison.OrdinalIgnoreCase)
+                                   && string.IsNullOrWhiteSpace(o.PersonAssociated);
 
                 request.Occasions.Add(new OccasionDto
                 {
-                    OccasionId = _birthdayOriginal?.OccasionId ?? 0,
-                    OccasionType = "Birthday",
-                    PersonAssociated = person.Length > 0 ? person : $"{first} {last}".Trim(),
-                    OccasionDate = dtpBirthday.Value.Date,
-                    ReminderEnabled = chkBirthdayRemind.Checked
+                    OccasionId = o.OccasionId,
+                    OccasionType = o.OccasionType,
+                    PersonAssociated = ownBirthday ? $"{first} {last}".Trim() : o.PersonAssociated,
+                    OccasionDate = o.OccasionDate,
+                    ReminderEnabled = o.ReminderEnabled
                 });
             }
-
-            if (dtpAnniversary.Checked)
-            {
-                string persons = txtAnniversaryPersons.Text.Trim();
-
-                request.Occasions.Add(new OccasionDto
-                {
-                    OccasionId = _anniversaryOriginal?.OccasionId ?? 0,
-                    OccasionType = "Anniversary",
-                    PersonAssociated = persons.Length > 0 ? persons : null,
-                    OccasionDate = dtpAnniversary.Value.Date,
-                    ReminderEnabled = chkAnniversaryRemind.Checked
-                });
-            }
-
-            // Other occasion types (and extra birthdays) are kept as they were.
-            request.Occasions.AddRange(_preserved);
 
             return request;
         }

@@ -41,6 +41,13 @@ namespace CRMFlorafern.Services
         /// <summary>Arms SessionEnded again (a new sign-in).</summary>
         public static void ResetSessionEnded() => Interlocked.Exchange(ref _sessionEndedRaised, 0);
 
+        /// <summary>
+        /// Raised when a call is refused because the shop's plan does not include the feature (a 403 from
+        /// RequireFeature). The plan may have changed since sign-in, so MainForm reloads it. The call itself
+        /// still returns its normal error.
+        /// </summary>
+        public static event EventHandler? PlanLocked;
+
         public static async Task<ApiResult<T>> SendAsync<T>(Func<Task<HttpResponseMessage>> call)
         {
             try
@@ -56,6 +63,14 @@ namespace CRMFlorafern.Services
                         handler(null, EventArgs.Empty);
 
                     return await new TaskCompletionSource<ApiResult<T>>().Task;
+                }
+
+                if (response.StatusCode == HttpStatusCode.Forbidden && PlanLocked is EventHandler planLocked)
+                {
+                    // RequireFeature's answer names the missing feature; other 403s (roles, expired shop) do not.
+                    string body = await response.Content.ReadAsStringAsync();
+                    if (body.Contains("\"feature\"", StringComparison.Ordinal))
+                        planLocked(null, EventArgs.Empty);
                 }
 
                 if (!response.IsSuccessStatusCode)
