@@ -36,9 +36,11 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<object>(
                 () => _http.PutAsJsonAsync($"api/loyalty/rewards/{id}/active", isActive));
 
-        public Task<ApiResult<LoyaltyRewardDto>> ClaimAsync(int id) =>
+        /// <summary>Redeems the reward for the customer: spends their points and records the claim.</summary>
+        public Task<ApiResult<LoyaltyRewardDto>> ClaimAsync(int id, int customerId) =>
             ApiCall.SendAsync<LoyaltyRewardDto>(
-                () => _http.PostAsync($"api/loyalty/rewards/{id}/claim", null));
+                () => _http.PostAsJsonAsync($"api/loyalty/rewards/{id}/claim",
+                    new ClaimRewardRequest { CustomerId = customerId }));
 
         public Task<ApiResult<List<LoyaltyHistoryItemDto>>> GetHistoryAsync() =>
             ApiCall.SendAsync<List<LoyaltyHistoryItemDto>>(

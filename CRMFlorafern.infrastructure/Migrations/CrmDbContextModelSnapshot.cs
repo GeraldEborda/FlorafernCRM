@@ -613,6 +613,54 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.ToTable("Products");
                 });
 
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.RewardRedemption", b =>
+                {
+                    b.Property<int>("RewardRedemptionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("RewardRedemptionId"));
+
+                    b.Property<int>("BalanceAfter")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BalanceBefore")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LoyaltyRewardId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PointsSpent")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecordedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RewardName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.HasKey("RewardRedemptionId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("LoyaltyRewardId");
+
+                    b.HasIndex("TenantId", "CustomerId");
+
+                    b.ToTable("RewardRedemptions");
+                });
+
             modelBuilder.Entity("CRMFlorafern.domain.Entities.SalesDetail", b =>
                 {
                     b.Property<int>("SalesDetailId")
@@ -1067,6 +1115,31 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CRMFlorafern.domain.Entities.RewardRedemption", b =>
+                {
+                    b.HasOne("CRMFlorafern.domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CRMFlorafern.domain.Entities.LoyaltyReward", "LoyaltyReward")
+                        .WithMany()
+                        .HasForeignKey("LoyaltyRewardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CRMFlorafern.domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("LoyaltyReward");
                 });
 
             modelBuilder.Entity("CRMFlorafern.domain.Entities.SalesDetail", b =>

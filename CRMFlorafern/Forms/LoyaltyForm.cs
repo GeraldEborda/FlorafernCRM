@@ -15,8 +15,8 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Loyalty &amp; Rewards: Dashboard (points issued/redeemed + customer profiles),
-    /// Rewards Management (catalog, Owner/Manager can add/edit/deactivate), and Point History
-    /// (rebuilt from real sales - no separate ledger table needed).
+    /// Rewards Management (catalog, Owner/Manager can add/edit/deactivate; any staff member can
+    /// redeem an active reward for a customer), and Point History (sales plus reward claims).
     /// Place in: CRMFlorafern.winforms/Forms/LoyaltyForm.cs
     /// Create it with:  new LoyaltyForm(apiClient, sessionContext)
     /// </summary>
@@ -25,6 +25,7 @@ namespace CRMFlorafern
         private const int RowHeight = 56;
 
         private readonly LoyaltyService _service;
+        private readonly CustomerService _customerService;
         private readonly SessionContext _session;
 
         private readonly Font _fSmall = FloraTheme.Regular(8F);
@@ -59,6 +60,7 @@ namespace CRMFlorafern
         public LoyaltyForm(ApiClient api, SessionContext session)
         {
             _service = new LoyaltyService(api);
+            _customerService = new CustomerService(api);
             _session = session;
 
             BuildUi();
@@ -299,7 +301,7 @@ namespace CRMFlorafern
         {
             var card = new CardPanel
             {
-                Size = new Size(320, 168),
+                Size = new Size(320, 212),
                 Margin = new Padding(0, 0, 16, 16),
                 Radius = 10
             };
@@ -354,6 +356,20 @@ namespace CRMFlorafern
                 Size = new Size(card.Width - 32, 32),
                 Location = new Point(16, 100)
             });
+
+            if (reward.IsActive)
+            {
+                var btnRedeem = new RoundedButton
+                {
+                    Text = "Redeem for customer",
+                    Icon = IconKind.Star,
+                    Size = new Size(card.Width - 32, 32),
+                    Location = new Point(16, 136)
+                };
+                FloraTheme.StylePrimary(btnRedeem);
+                btnRedeem.Click += async (_, _) => await RedeemRewardAsync(reward);
+                card.Controls.Add(btnRedeem);
+            }
 
             card.Controls.Add(new Label
             {
@@ -634,6 +650,14 @@ namespace CRMFlorafern
 
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 await LoadRewardsAsync();
+        }
+
+        private async Task RedeemRewardAsync(LoyaltyRewardDto reward)
+        {
+            using var dialog = new RedeemRewardForm(_service, _customerService, reward);
+
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                await Task.WhenAll(LoadRewardsAsync(), LoadDashboardAsync(), LoadHistoryAsync());
         }
 
         private async Task ToggleRewardAsync(LoyaltyRewardDto reward)

@@ -45,14 +45,23 @@ public class SaveRewardRequest
     public string? Description { get; set; }
 }
 
+public class ClaimRewardRequest
+{
+    public int CustomerId { get; set; }
+}
+
 public class LoyaltyHistoryItemDto
 {
     public int CustomerId { get; set; }
     public string CustomerName { get; set; } = string.Empty;
+
+    /// <summary>0 for a reward claim (not part of a sale).</summary>
     public int SalesTransactionId { get; set; }
+
+    /// <summary>"TXN-000123" for a sale, the reward's name for a reward claim.</summary>
     public string TransactionReference { get; set; } = string.Empty;
 
-    /// <summary>"earned" or "redeemed".</summary>
+    /// <summary>"earned", "redeemed" (points used at the POS) or "claimed" (a reward).</summary>
     public string Type { get; set; } = "earned";
 
     public int Points { get; set; }

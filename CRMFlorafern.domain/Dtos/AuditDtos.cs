@@ -16,6 +16,7 @@ public static class AuditActions
     public const string CustomerDeleted = "CustomerDeleted";
     public const string BalancePayment = "BalancePayment";
     public const string BalanceSettled = "BalanceSettled";
+    public const string RewardClaimed = "RewardClaimed";
     public const string StaffCreated = "StaffCreated";
     public const string StaffUpdated = "StaffUpdated";
     public const string StaffStatusChanged = "StaffStatusChanged";
@@ -29,7 +30,7 @@ public static class AuditActions
     public static readonly string[] All =
     {
         Login, LoginFailed, SaleCreated, DiscountApproved, DiscountApprovalFailed, CustomerCreated, CustomerUpdated, CustomerStatusChanged, CustomerDeleted,
-        BalancePayment, BalanceSettled,
+        BalancePayment, BalanceSettled, RewardClaimed,
         StaffCreated, StaffUpdated, StaffStatusChanged, PasswordReset,
         ShopCreated, ShopUpdated, ShopStatusChanged, PlanChanged, SubscriptionCancelled
     };
@@ -48,6 +49,7 @@ public static class AuditActions
         CustomerDeleted => "Customer deleted",
         BalancePayment => "Balance payment recorded",
         BalanceSettled => "Balance settled",
+        RewardClaimed => "Reward claimed",
         StaffCreated => "Staff account created",
         StaffUpdated => "Staff account edited",
         StaffStatusChanged => "Staff account (de)activated",

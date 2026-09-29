@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
@@ -13,9 +14,9 @@ using Microsoft.EntityFrameworkCore;
 namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
-/// Loyalty &amp; Rewards. Point history is rebuilt from the sales table itself (every sale already
-/// records points earned and, if used, points redeemed), so no separate ledger table is needed.
-/// Only Owner and Manager can add or change rewards.
+/// Loyalty &amp; Rewards. Point history comes from the sales table (every sale records points earned
+/// and, if used at the POS, points redeemed) plus RewardRedemptions (rewards claimed for points).
+/// Only Owner and Manager can add or change rewards; any staff member can redeem one for a customer.
 /// Place in: CRMFlorafern.api/Controllers/LoyaltyController.cs
 /// </summary>
 [ApiController]
@@ -25,10 +26,12 @@ namespace CRMFlorafern.api.Controllers;
 public class LoyaltyController : ControllerBase
 {
     private readonly CrmDbContext _db;
+    private readonly AuditLogger _audit;
 
-    public LoyaltyController(CrmDbContext db)
+    public LoyaltyController(CrmDbContext db, AuditLogger audit)
     {
         _db = db;
+        _audit = audit;
     }
 
     // =============================================================
@@ -44,7 +47,8 @@ public class LoyaltyController : ControllerBase
             .ToListAsync();
 
         long issued = sales.Sum(s => (long)Math.Floor(s.TotalAmount / 100m));
-        long redeemed = sales.Sum(s => (long)s.Discount);
+        long redeemed = sales.Sum(s => (long)s.Discount)
+                        + await _db.RewardRedemptions.SumAsync(r => (long)r.PointsSpent);
 
         var rewards = await _db.LoyaltyRewards.AsNoTracking().ToListAsync();
 
@@ -206,12 +210,19 @@ public class LoyaltyController : ControllerBase
     }
 
     // =============================================================
-    // POST: api/loyalty/rewards/5/claim   (mark one claim, staff hand it over at the counter)
+    // POST: api/loyalty/rewards/5/claim   (redeem for a customer; staff hand it over at the counter)
     // =============================================================
 
+    /// <summary>
+    /// Spends the customer's points on the reward. Lifetime spend (and so the customer's tier) comes
+    /// from sales and is not touched.
+    /// </summary>
     [HttpPost("rewards/{id:int}/claim")]
-    public async Task<ActionResult<LoyaltyRewardDto>> Claim(int id)
+    public async Task<ActionResult<LoyaltyRewardDto>> Claim(int id, [FromBody] ClaimRewardRequest request)
     {
+        if (request == null || request.CustomerId <= 0)
+            return BadRequest(new { message = "Please choose a customer." });
+
         var reward = await _db.LoyaltyRewards.FirstOrDefaultAsync(r => r.LoyaltyRewardId == id);
 
         if (reward == null)
@@ -220,14 +231,46 @@ public class LoyaltyController : ControllerBase
         if (!reward.IsActive)
             return BadRequest(new { message = "This reward is not active." });
 
+        var customer = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == request.CustomerId);
+
+        if (customer == null)
+            return NotFound(new { message = "Customer not found." });
+
+        string name = $"{customer.FirstName} {customer.LastName}".Trim();
+
+        if (!customer.IsActive)
+            return BadRequest(new { message = $"{name} is inactive. Activate them first to redeem a reward." });
+
+        if (customer.LoyaltyPoints < reward.PointsRequired)
+            return BadRequest(new { message = $"{name} has {customer.LoyaltyPoints:N0} points; this reward needs {reward.PointsRequired:N0}." });
+
+        int before = customer.LoyaltyPoints;
+        customer.LoyaltyPoints -= reward.PointsRequired;
         reward.ClaimedCount++;
+
+        _db.RewardRedemptions.Add(new RewardRedemption
+        {
+            CustomerId = customer.CustomerId,
+            LoyaltyRewardId = reward.LoyaltyRewardId,
+            RewardName = reward.Name,
+            PointsSpent = reward.PointsRequired,
+            BalanceBefore = before,
+            BalanceAfter = customer.LoyaltyPoints,
+            CreatedAt = DateTime.UtcNow,
+            RecordedByUserId = CurrentUserId()
+        });
+
         await _db.SaveChangesAsync();
+
+        await _audit.LogAsync(AuditActions.RewardClaimed,
+            $"{name} claimed '{reward.Name}' for {reward.PointsRequired:N0} points (balance {before:N0} → {customer.LoyaltyPoints:N0}).",
+            "Customer", customer.CustomerId);
 
         return Ok(ToDto(reward));
     }
 
     // =============================================================
-    // GET: api/loyalty/history   (Point History tab, rebuilt from sales)
+    // GET: api/loyalty/history   (Point History tab: sales + reward claims)
     // =============================================================
 
     [HttpGet("history")]
@@ -247,7 +290,14 @@ public class LoyaltyController : ControllerBase
             })
             .ToListAsync();
 
-        var ids = sales.Select(s => s.CustomerId).Distinct().ToList();
+        var claims = await _db.RewardRedemptions
+            .AsNoTracking()
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(300)
+            .Select(r => new { r.CustomerId, r.RewardName, r.PointsSpent, r.CreatedAt })
+            .ToListAsync();
+
+        var ids = sales.Select(s => s.CustomerId).Concat(claims.Select(c => c.CustomerId)).Distinct().ToList();
 
         var names = (await _db.Customers
                 .AsNoTracking()
@@ -294,6 +344,19 @@ public class LoyaltyController : ControllerBase
             }
         }
 
+        foreach (var c in claims)
+        {
+            list.Add(new LoyaltyHistoryItemDto
+            {
+                CustomerId = c.CustomerId,
+                CustomerName = names.TryGetValue(c.CustomerId, out var n) ? n : "Customer",
+                TransactionReference = c.RewardName,
+                Type = "claimed",
+                Points = -c.PointsSpent,
+                Date = c.CreatedAt
+            });
+        }
+
         return Ok(list.OrderByDescending(x => x.Date).Take(300).ToList());
     }
 
@@ -315,6 +378,9 @@ public class LoyaltyController : ControllerBase
 
         return null;
     }
+
+    private int? CurrentUserId() =>
+        HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id ? id : null;
 
     private static LoyaltyRewardDto ToDto(LoyaltyReward r) => new()
     {

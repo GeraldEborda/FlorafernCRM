@@ -33,6 +33,7 @@ namespace CRMFlorafern.infrastructure.data
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<CreditPayment> CreditPayments => Set<CreditPayment>();
         public DbSet<LoyaltyReward> LoyaltyRewards => Set<LoyaltyReward>();
+        public DbSet<RewardRedemption> RewardRedemptions => Set<RewardRedemption>();
         public DbSet<CustomerFeedback> CustomerFeedbacks => Set<CustomerFeedback>();
         public DbSet<MarketingCampaign> MarketingCampaigns => Set<MarketingCampaign>();
         public DbSet<CampaignRecipient> CampaignRecipients => Set<CampaignRecipient>();
@@ -324,6 +325,26 @@ namespace CRMFlorafern.infrastructure.data
                 entity.Property(x => x.Description).HasMaxLength(400);
             });
 
+            // REWARD REDEMPTIONS (loyalty rewards claimed by customers)
+            builder.Entity<RewardRedemption>(entity =>
+            {
+                entity.HasKey(x => x.RewardRedemptionId);
+
+                entity.Property(x => x.RewardName).HasMaxLength(150).IsRequired();
+
+                entity.HasOne(x => x.Customer)
+                    .WithMany()
+                    .HasForeignKey(x => x.CustomerId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne(x => x.LoyaltyReward)
+                    .WithMany()
+                    .HasForeignKey(x => x.LoyaltyRewardId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(x => new { x.TenantId, x.CustomerId });
+            });
+
             // CUSTOMER FEEDBACK (Inquiries / Complaints / Feedback)
             builder.Entity<CustomerFeedback>(entity =>
             {
@@ -404,6 +425,7 @@ namespace CRMFlorafern.infrastructure.data
             ConfigureTenantOwned<SalesDetail>(builder);
             ConfigureTenantOwned<CreditPayment>(builder);
             ConfigureTenantOwned<LoyaltyReward>(builder);
+            ConfigureTenantOwned<RewardRedemption>(builder);
             ConfigureTenantOwned<CustomerFeedback>(builder);
             ConfigureTenantOwned<Notification>(builder);
             ConfigureTenantOwned<MarketingCampaign>(builder);
