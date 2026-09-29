@@ -16,7 +16,7 @@ public class MarketingCampaign : ITenantOwned
 
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>May contain {FirstName}, replaced per customer when previewed.</summary>
+    /// <summary>May contain {FirstName} and {ShopName} (MessageTemplate), replaced per customer when previewed.</summary>
     public string Message { get; set; } = string.Empty;
 
     /// <summary>SMS, Email or Facebook.</summary>

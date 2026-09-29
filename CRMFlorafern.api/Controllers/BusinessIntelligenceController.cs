@@ -1,9 +1,11 @@
 ﻿using System.Globalization;
 using CRMFlorafern.api.Analytics;
+using CRMFlorafern.api.Messaging;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Messaging;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
@@ -301,7 +303,7 @@ public class BusinessIntelligenceController : ControllerBase
                     "Send a personal win-back message with a small offer (for example 10% off or a free vase) " +
                     "within the next 7 days, starting with the biggest spenders.",
                 SuggestedMessage =
-                    "Hi [Name], it has been a while since your last order at Florafern. We would love to see you " +
+                    "Hi {FirstName}, it has been a while since your last order at {ShopName}. We would love to see you " +
                     "again - enjoy 10% off your next bouquet this month. Just reply to reserve your flowers.",
                 RevenueAtStake = stake,
                 TargetCount = atRisk.Count,
@@ -332,7 +334,7 @@ public class BusinessIntelligenceController : ControllerBase
                     "Thank them with a loyalty reward (a free stem rose or early access to occasion arrangements) " +
                     "and ask them to refer a friend.",
                 SuggestedMessage =
-                    "Hi [Name], thank you for being one of our most loyal customers at Florafern! " +
+                    "Hi {FirstName}, thank you for being one of our most loyal customers at {ShopName}! " +
                     "Please enjoy a free stem rose with your next order - just mention this message.",
                 RevenueAtStake = champRevenue,
                 TargetCount = champions.Count,
@@ -364,7 +366,7 @@ public class BusinessIntelligenceController : ControllerBase
                 Recommendation =
                     "Send a thank-you message with a small reason to return (for example a free greeting card on the next order).",
                 SuggestedMessage =
-                    "Hi [Name], thank you for ordering from Florafern! Come back within 30 days and get a free " +
+                    "Hi {FirstName}, thank you for ordering from {ShopName}! Come back within 30 days and get a free " +
                     "greeting card with your next bouquet.",
                 RevenueAtStake = onceBuyers.Sum(s => s.AvgOrder),
                 TargetCount = onceBuyers.Count,
@@ -413,7 +415,7 @@ public class BusinessIntelligenceController : ControllerBase
                 Recommendation =
                     "Send a greeting 5-7 days before the date with an arrangement suggestion based on the customer's saved preferences.",
                 SuggestedMessage =
-                    "Hi [Name], a special day is coming up! Florafern can prepare a fresh arrangement for you - " +
+                    "Hi {FirstName}, a special day is coming up! {ShopName} can prepare a fresh arrangement for you - " +
                     "order 3 days ahead and we will deliver it on the day.",
                 RevenueAtStake = stake,
                 TargetCount = upcoming.Count,
@@ -464,7 +466,7 @@ public class BusinessIntelligenceController : ControllerBase
                     "Send a friendly reminder with easy payment options (GCash, PayMaya or cash) and agree on a payment date. " +
                     "Avoid selling on credit again until the balance is settled.",
                 SuggestedMessage =
-                    "Hi [Name], a friendly reminder from Florafern about your remaining balance. " +
+                    "Hi {FirstName}, a friendly reminder from {ShopName} about your remaining balance. " +
                     "You can pay by GCash, PayMaya or cash. Thank you!",
                 RevenueAtStake = totalUnpaid,
                 TargetCount = unpaid.Count,
@@ -506,7 +508,7 @@ public class BusinessIntelligenceController : ControllerBase
                 Recommendation =
                     "Send one \"we miss you\" message with a limited-time offer. If there is no reply, stop including them in active campaigns.",
                 SuggestedMessage =
-                    "Hi [Name], we miss you at Florafern! Here is a special 15% off voucher valid for 2 weeks.",
+                    "Hi {FirstName}, we miss you at {ShopName}! Here is a special 15% off voucher valid for 2 weeks.",
                 RevenueAtStake = lost.Sum(s => s.AvgOrder),
                 TargetCount = lost.Count,
                 Customers = lost.Take(40)
@@ -519,6 +521,12 @@ public class BusinessIntelligenceController : ControllerBase
             .OrderBy(a => a.Priority == "High" ? 0 : a.Priority == "Medium" ? 1 : 2)
             .ThenByDescending(a => a.RevenueAtStake)
             .ToList();
+
+        // Sign the suggested messages with this shop's name; {FirstName} stays for each customer.
+        string shopName = await ShopName.OfAsync(_db, _tenant.TenantId);
+
+        foreach (var action in actions)
+            action.SuggestedMessage = MessageTemplate.Fill(action.SuggestedMessage, shopName: shopName);
 
         // ---------------------------------------------------------
         // result

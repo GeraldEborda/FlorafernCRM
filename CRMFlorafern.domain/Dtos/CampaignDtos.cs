@@ -49,6 +49,6 @@ public class CampaignRecipientDto
     public string ContactNumber { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
 
-    /// <summary>The message with {FirstName} filled in for this customer.</summary>
+    /// <summary>The message with {FirstName} and {ShopName} filled in for this customer.</summary>
     public string PersonalizedMessage { get; set; } = string.Empty;
 }

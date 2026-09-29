@@ -85,7 +85,7 @@ namespace CRMFlorafern
                 Size = new Size(932, 112)
             };
 
-            msgCard.Controls.Add(Caption("SUGGESTED MESSAGE  (replace [Name] with the customer's first name)", FloraTheme.TextMuted, 20, 12));
+            msgCard.Controls.Add(Caption("SUGGESTED MESSAGE  (replace {FirstName} with the customer's first name)", FloraTheme.TextMuted, 20, 12));
 
             var txtMessage = new RoundedTextBox
             {

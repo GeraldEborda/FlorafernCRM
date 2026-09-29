@@ -1,4 +1,5 @@
-﻿using CRMFlorafern.api.Security;
+﻿using CRMFlorafern.api.Messaging;
+using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -155,7 +156,8 @@ public class OccasionsController : ControllerBase
         string message = (request?.Message ?? string.Empty).Trim();
 
         if (message.Length == 0)
-            message = ReminderHelpers.DefaultMessage(name, occasion.PersonAssociated, occasion.OccasionType, next);
+            message = ReminderHelpers.DefaultMessage(name, occasion.PersonAssociated, occasion.OccasionType, next,
+                await ShopName.OfAsync(_db, customer.TenantId));
 
         if (message.Length > 500)
             return BadRequest(new { message = "The message must be 500 characters or fewer." });
@@ -256,8 +258,8 @@ internal static class ReminderHelpers
         string customerName, string? person, string occasionType, DateTime next, int days) =>
         ReminderText.Describe(customerName, person, occasionType, next, DaysText(days));
 
-    public static string DefaultMessage(string customerName, string? person, string occasionType, DateTime next) =>
-        ReminderText.DefaultMessage(customerName, person, occasionType, next);
+    public static string DefaultMessage(string customerName, string? person, string occasionType, DateTime next, string shopName) =>
+        ReminderText.DefaultMessage(customerName, person, occasionType, next, shopName);
 
     public static NotificationDto ToDto(Notification n) => new()
     {

@@ -625,7 +625,7 @@ namespace CRMFlorafern
             if (!PlanGate.Allow(this, _session, Feature.Actions, "Sending reminders"))
                 return;
 
-            using var dialog = new SendReminderForm(_service, occasion);
+            using var dialog = new SendReminderForm(_service, occasion, _session.TenantName);
 
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 await LoadAsync();

@@ -1,8 +1,10 @@
 using CRMFlorafern.api.Analytics;
+using CRMFlorafern.api.Messaging;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Messaging;
 using CRMFlorafern.infrastructure.data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -125,6 +127,8 @@ public class CampaignsController : ControllerBase
                 await CustomerSegments.ForShopAsync(_db), await BirthdayCustomerIdsAsync());
         }
 
+        string shopName = await ShopName.OfAsync(_db, campaign.TenantId);
+
         return Ok(members
             .OrderBy(m => m.FirstName)
             .ThenBy(m => m.LastName)
@@ -134,7 +138,7 @@ public class CampaignsController : ControllerBase
                 CustomerName = $"{m.FirstName} {m.LastName}".Trim(),
                 ContactNumber = m.ContactNumber,
                 Email = m.Email,
-                PersonalizedMessage = campaign.Message.Replace("{FirstName}", m.FirstName)
+                PersonalizedMessage = MessageTemplate.Fill(campaign.Message, m.FirstName, shopName)
             })
             .ToList());
     }

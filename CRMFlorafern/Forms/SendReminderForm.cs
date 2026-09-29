@@ -18,15 +18,19 @@ namespace CRMFlorafern
         private readonly OccasionService _service;
         private readonly OccasionReminderDto _occasion;
 
+        /// <summary>The signed-in shop's name, which signs the message ({ShopName}).</summary>
+        private readonly string _shopName;
+
         private readonly RoundedTextBox txtMessage = new();
         private readonly RoundedButton btnSend = new();
         private readonly RoundedButton btnCopy = new();
         private readonly RoundedButton btnCancel = new();
 
-        public SendReminderForm(OccasionService service, OccasionReminderDto occasion)
+        public SendReminderForm(OccasionService service, OccasionReminderDto occasion, string shopName)
         {
             _service = service;
             _occasion = occasion;
+            _shopName = shopName;
 
             BuildUi();
         }
@@ -37,7 +41,7 @@ namespace CRMFlorafern
         /// <summary>Same wording as the API (shared): names the person when the occasion is someone else's.</summary>
         private string DefaultMessage() =>
             CRMFlorafern.domain.Occasions.ReminderText.DefaultMessage(
-                _occasion.CustomerName, _occasion.PersonAssociated, _occasion.OccasionType, _occasion.NextDate);
+                _occasion.CustomerName, _occasion.PersonAssociated, _occasion.OccasionType, _occasion.NextDate, _shopName);
 
         private void BuildUi()
         {

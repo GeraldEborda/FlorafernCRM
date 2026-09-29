@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using CRMFlorafern.domain.Messaging;
 
 namespace CRMFlorafern.domain.Occasions;
 
@@ -58,32 +59,38 @@ public static class ReminderText
             : $"{customerName}'s {word} on {next:MMMM d} ({daysText}).";
     }
 
-    /// <summary>The message sent to the customer (they can edit it before sending).</summary>
-    public static string DefaultMessage(string customerName, string? personAssociated, string occasionType, DateTime next)
+    /// <summary>
+    /// The message sent to the customer (they can edit it before sending), signed by the customer's own
+    /// shop (shopName, e.g. "Bloom Corner").
+    /// </summary>
+    public static string DefaultMessage(string customerName, string? personAssociated, string occasionType, DateTime next, string shopName) =>
+        MessageTemplate.Fill(Template(customerName, personAssociated, occasionType, next), FirstName(customerName), shopName);
+
+    /// <summary>The message with the {FirstName} and {ShopName} placeholders (see MessageTemplate).</summary>
+    private static string Template(string customerName, string? personAssociated, string occasionType, DateTime next)
     {
-        string first = FirstName(customerName);
         string? other = OtherPerson(customerName, personAssociated, occasionType);
 
         if (other != null)
         {
-            return $"Hi {first}! {other}'s {OccasionWord(occasionType)} is coming up on {next:MMM d}. " +
-                   "Make the day special with fresh flowers from Florafern - order 3 days ahead and we will deliver on the day.";
+            return $"Hi {MessageTemplate.FirstName}! {other}'s {OccasionWord(occasionType)} is coming up on {next:MMM d}. " +
+                   $"Make the day special with fresh flowers from {MessageTemplate.ShopName} - order 3 days ahead and we will deliver on the day.";
         }
 
         if (IsType(occasionType, "Anniversary"))
         {
-            return $"Hi {first}! Wishing you a happy anniversary from all of us at Florafern. " +
+            return $"Hi {MessageTemplate.FirstName}! Wishing you a happy anniversary from all of us at {MessageTemplate.ShopName}. " +
                    "We can prepare a special arrangement for the day - order 3 days ahead for guaranteed delivery.";
         }
 
         if (IsType(occasionType, "Birthday"))
         {
-            return $"Hi {first}! Happy early birthday from all of us at Florafern. " +
+            return $"Hi {MessageTemplate.FirstName}! Happy early birthday from all of us at {MessageTemplate.ShopName}. " +
                    "Order a fresh bouquet 3 days ahead and we will deliver it on the day.";
         }
 
-        return $"Hi {first}! Your special occasion is coming up on {next:MMM d}. " +
-               "Order a fresh arrangement 3 days ahead and we will deliver it on the day.";
+        return $"Hi {MessageTemplate.FirstName}! Your special occasion is coming up on {next:MMM d}. " +
+               $"Order a fresh arrangement from {MessageTemplate.ShopName} 3 days ahead and we will deliver it on the day.";
     }
 
     private static string FirstName(string customerName) =>

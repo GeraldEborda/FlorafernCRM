@@ -1611,7 +1611,10 @@ namespace CRMFlorafern
                 float x = 60;
                 float y = 60;
 
-                g.DrawString("Florafern CRM", title, Brushes.Black, x, y);
+                // The customer's receipt carries the shop's own name, not the CRM's.
+                string shopName = string.IsNullOrWhiteSpace(_session.TenantName) ? "Official Receipt" : _session.TenantName;
+
+                g.DrawString(shopName, title, Brushes.Black, x, y);
                 y += 34;
                 g.DrawString("Official Receipt", bold, Brushes.Black, x, y);
                 y += 26;
@@ -1656,7 +1659,7 @@ namespace CRMFlorafern
                 y += 10;
                 g.DrawString($"Points earned: +{receipt.PointsEarned}    Points balance: {receipt.NewPointsBalance:N0}", small, Brushes.Gray, x, y);
                 y += 22;
-                g.DrawString($"Served by {_session.FullName}. Thank you for shopping with Florafern!", small, Brushes.Gray, x, y);
+                g.DrawString($"Served by {_session.FullName}. Thank you for shopping with {shopName}!", small, Brushes.Gray, x, y);
 
                 e.HasMorePages = false;
             };

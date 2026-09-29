@@ -192,7 +192,7 @@ namespace CRMFlorafern
         {
             int length = txtMessage.Text.Length;
             string sms = cmbChannel.SelectedItem?.ToString() == "SMS" && length > 160 ? "  (longer than one SMS)" : string.Empty;
-            lblCount.Text = $"{length} / 1000 characters. {{FirstName}} is replaced with each customer's first name.{sms}";
+            lblCount.Text = $"{length} / 1000 characters. {{FirstName}} = customer's first name, {{ShopName}} = your shop's name.{sms}";
         }
 
         private async void BtnSave_Click(object? sender, EventArgs e)
