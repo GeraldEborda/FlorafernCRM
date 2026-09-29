@@ -10,6 +10,7 @@ namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
 /// Occasions &amp; Reminders: birthdays and anniversaries with their next date and reminder status.
+/// A reminder can only be sent when "Remind" is on and the customer has agreed to marketing messages.
 /// Place in: CRMFlorafern.api/Controllers/OccasionsController.cs
 /// </summary>
 [ApiController]
@@ -45,6 +46,7 @@ public class OccasionsController : ControllerBase
                 o.PersonAssociated,
                 o.OccasionDate,
                 o.ReminderEnabled,
+                MarketingConsent = c.Preference != null && c.Preference.MarketingConsent,
                 c.FirstName,
                 c.LastName,
                 c.ContactNumber
@@ -67,6 +69,7 @@ public class OccasionsController : ControllerBase
                 DateTime next = ReminderHelpers.NextOccurrence(r.OccasionDate, today);
                 string key = $"occ:{r.CustomerOccasionId}:{next.Year}";
                 bool isSent = sentMap.TryGetValue(key, out var sentAt);
+                string? blocked = ReminderHelpers.BlockedReason(r.ReminderEnabled, r.MarketingConsent);
 
                 return new OccasionReminderDto
                 {
@@ -80,6 +83,9 @@ public class OccasionsController : ControllerBase
                     NextDate = next,
                     DaysAway = (next - today).Days,
                     ReminderEnabled = r.ReminderEnabled,
+                    MarketingConsent = r.MarketingConsent,
+                    CanSendReminder = blocked == null,
+                    ReminderBlockedReason = blocked,
                     ReminderSent = isSent,
                     ReminderSentAt = isSent ? sentAt : null
                 };
@@ -112,6 +118,22 @@ public class OccasionsController : ControllerBase
 
         if (customer == null)
             return NotFound(new { message = "Customer not found." });
+
+        string name = $"{customer.FirstName} {customer.LastName}".Trim();
+
+        if (!customer.IsActive)
+            return BadRequest(new { message = $"{name} is inactive. Activate them first to send a reminder." });
+
+        if (!occasion.ReminderEnabled)
+            return BadRequest(new { message = $"Reminders are turned off for {name}'s {occasion.OccasionType.ToLowerInvariant()}. Turn on \"Remind\" in their profile to send one." });
+
+        bool consent = await _db.CustomerPreferences
+            .Where(p => p.CustomerId == customer.CustomerId)
+            .Select(p => p.MarketingConsent)
+            .FirstOrDefaultAsync();
+
+        if (!consent)
+            return BadRequest(new { message = $"{name} has not agreed to receive marketing messages." });
 
         DateTime today = DateTime.Today;
         DateTime next = ReminderHelpers.NextOccurrence(occasion.OccasionDate, today);
@@ -146,8 +168,7 @@ public class OccasionsController : ControllerBase
             };
 
             existing.Message = ReminderHelpers.DescribeOccasion(
-                $"{customer.FirstName} {customer.LastName}".Trim(),
-                occasion.PersonAssociated, occasion.OccasionType, next, days);
+                name, occasion.PersonAssociated, occasion.OccasionType, next, days);
 
             _db.Notifications.Add(existing);
         }
@@ -170,6 +191,23 @@ public class OccasionsController : ControllerBase
 /// <summary>Small helpers shared by the occasion and notification controllers.</summary>
 internal static class ReminderHelpers
 {
+    /// <summary>
+    /// Occasions a reminder may be sent for: "Remind" is on, and the customer is active and has agreed
+    /// to marketing messages (the reminder text is promotional, like a campaign).
+    /// </summary>
+    public static IQueryable<int> RemindableOccasionIds(CrmDbContext db) =>
+        db.CustomerOccasions
+            .Where(o => o.ReminderEnabled &&
+                        o.Customer != null && o.Customer.IsActive &&
+                        o.Customer.Preference != null && o.Customer.Preference.MarketingConsent)
+            .Select(o => o.CustomerOccasionId);
+
+    /// <summary>Why no reminder can be sent (short, for the Occasions list), or null when one can.</summary>
+    public static string? BlockedReason(bool reminderEnabled, bool marketingConsent) =>
+        !reminderEnabled ? "Reminders off"
+        : !marketingConsent ? "No consent"
+        : null;
+
     /// <summary>Next time a yearly occasion happens, counting today.</summary>
     public static DateTime NextOccurrence(DateTime date, DateTime today)
     {

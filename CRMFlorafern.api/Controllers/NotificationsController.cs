@@ -10,8 +10,9 @@ namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
 /// Notifications. When the list is requested, the API first creates any new notifications that are due:
-///   - a birthday / anniversary in the next 14 days
-///   - a customer who has owed money for more than 14 days
+///   - a birthday / anniversary in the next 14 days, when "Remind" is on and the customer has agreed
+///     to marketing messages (pending ones that no longer qualify are removed)
+///   - a customer who has owed money for more than 14 days (a service message: no consent needed)
 /// Each one is created only once (DedupeKey).
 /// Place in: CRMFlorafern.api/Controllers/NotificationsController.cs
 /// </summary>
@@ -86,16 +87,27 @@ public class NotificationsController : ControllerBase
 
     // =============================================================
     // POST: api/notifications/send-pending
-    // Marks every pending birthday / anniversary reminder as sent.
+    // Marks every pending birthday / anniversary reminder as sent, except
+    // those whose occasion has "Remind" off or whose customer has no
+    // marketing consent (they stay pending until SyncAsync removes them).
     // =============================================================
 
     [HttpPost("send-pending")]
     [RequireFeature(Feature.Actions)]   // viewing notifications is on every plan; sending reminders is not
     public async Task<IActionResult> SendPending()
     {
-        var pending = await _db.Notifications
+        var remindable = ReminderHelpers.RemindableOccasionIds(_db);
+
+        var candidates = await _db.Notifications
             .Where(n => n.Status == "pending" && (n.Type == "Birthday" || n.Type == "Anniversary"))
+            .Select(n => new
+            {
+                Notification = n,
+                Allowed = n.CustomerOccasionId != null && remindable.Contains(n.CustomerOccasionId.Value)
+            })
             .ToListAsync();
+
+        var pending = candidates.Where(c => c.Allowed).Select(c => c.Notification).ToList();
 
         int? userId = HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id
             ? id
@@ -111,7 +123,7 @@ public class NotificationsController : ControllerBase
 
         await _db.SaveChangesAsync();
 
-        return Ok(new { count = pending.Count });
+        return Ok(new { count = pending.Count, skipped = candidates.Count - pending.Count });
     }
 
     // =============================================================
@@ -122,6 +134,24 @@ public class NotificationsController : ControllerBase
     {
         DateTime today = DateTime.Today;
         DateTime nowUtc = DateTime.UtcNow;
+
+        var remindable = ReminderHelpers.RemindableOccasionIds(_db);
+
+        // ---- pending reminders that no longer qualify ("Remind" turned off, consent withdrawn,
+        //      customer deactivated). Deleted, not kept as "skipped": nothing was sent, and removing
+        //      the DedupeKey lets the reminder come back if the setting is turned on again. ----
+
+        var stale = await _db.Notifications
+            .Where(n => n.Status == "pending" &&
+                        (n.Type == "Birthday" || n.Type == "Anniversary") &&
+                        (n.CustomerOccasionId == null || !remindable.Contains(n.CustomerOccasionId.Value)))
+            .ToListAsync();
+
+        if (stale.Count > 0)
+        {
+            _db.Notifications.RemoveRange(stale);
+            await _db.SaveChangesAsync();
+        }
 
         var existingKeys = (await _db.Notifications
                 .Where(n => n.DedupeKey != null)
@@ -136,7 +166,7 @@ public class NotificationsController : ControllerBase
         var occasions = await (
             from o in _db.CustomerOccasions.AsNoTracking()
             join c in _db.Customers.AsNoTracking() on o.CustomerId equals c.CustomerId
-            where c.IsActive
+            where remindable.Contains(o.CustomerOccasionId)
             select new
             {
                 o.CustomerOccasionId,

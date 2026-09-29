@@ -23,6 +23,16 @@ public class OccasionReminderDto
 
     public int DaysAway { get; set; }
     public bool ReminderEnabled { get; set; }
+
+    /// <summary>The customer agreed to marketing messages (reminders are promotional).</summary>
+    public bool MarketingConsent { get; set; }
+
+    /// <summary>True when "Remind" is on and the customer has given consent.</summary>
+    public bool CanSendReminder { get; set; }
+
+    /// <summary>"Reminders off" or "No consent" when no reminder can be sent; otherwise null.</summary>
+    public string? ReminderBlockedReason { get; set; }
+
     public bool ReminderSent { get; set; }
     public DateTime? ReminderSentAt { get; set; }
 

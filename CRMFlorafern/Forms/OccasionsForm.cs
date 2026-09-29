@@ -18,7 +18,8 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Occasions &amp; Reminders: upcoming birthdays and anniversaries, filters, a month calendar,
-    /// and "Send Reminder" (records the reminder as sent).
+    /// and "Send Reminder" (records the reminder as sent). Occasions with "Remind" off or a customer
+    /// without marketing consent show why ("Reminders off" / "No consent") instead of a Send button.
     /// Place in: CRMFlorafern.winforms/Forms/OccasionsForm.cs
     /// Create it with:  new OccasionsForm(apiClient, sessionContext)
     /// </summary>
@@ -344,7 +345,7 @@ namespace CRMFlorafern
                     query = query.Where(o => o.NextDate.Year == today.Year && o.NextDate.Month == today.Month);
                     break;
                 case "Reminder Pending":
-                    query = query.Where(o => !o.ReminderSent);
+                    query = query.Where(o => !o.ReminderSent && o.CanSendReminder);
                     break;
                 case "Reminder Sent":
                     query = query.Where(o => o.ReminderSent);
@@ -358,7 +359,7 @@ namespace CRMFlorafern
 
             foreach (var o in list)
             {
-                int index = grid.Rows.Add(o.CustomerName, o.DaysAway, o.ReminderSent ? "sent" : "pending", string.Empty);
+                int index = grid.Rows.Add(o.CustomerName, o.DaysAway, ReminderStatus(o), string.Empty);
                 grid.Rows[index].Tag = o;
             }
 
@@ -374,6 +375,13 @@ namespace CRMFlorafern
 
         private static Rectangle ActionRect(Size cell) =>
             new(10, (cell.Height - 30) / 2, 122, 30);
+
+        /// <summary>"sent", "pending", or "off" when no reminder can be sent (Remind off / no consent).</summary>
+        private static string ReminderStatus(OccasionReminderDto o) =>
+            o.ReminderSent ? "sent" : o.CanSendReminder ? "pending" : "off";
+
+        /// <summary>The Send Reminder button is shown (and clickable) only for these rows.</summary>
+        private static bool CanClickSend(OccasionReminderDto o) => !o.ReminderSent && o.CanSendReminder;
 
         private void Grid_CellPainting(object? sender, DataGridViewCellPaintingEventArgs e)
         {
@@ -520,14 +528,24 @@ namespace CRMFlorafern
 
                 case ColReminder:
                     {
-                        bool sent = o.ReminderSent;
+                        string status = ReminderStatus(o);
 
                         FloraTheme.DrawPill(
                             g,
                             new Rectangle(r.X + (r.Width - 66) / 2, r.Y + (r.Height - 22) / 2, 66, 22),
-                            sent ? "sent" : "pending",
-                            sent ? FloraTheme.SuccessSoft : Color.FromArgb(254, 243, 199),
-                            sent ? Color.FromArgb(22, 120, 60) : Color.FromArgb(180, 83, 9),
+                            status,
+                            status switch
+                            {
+                                "sent" => FloraTheme.SuccessSoft,
+                                "pending" => Color.FromArgb(254, 243, 199),
+                                _ => FloraTheme.NeutralSoft
+                            },
+                            status switch
+                            {
+                                "sent" => Color.FromArgb(22, 120, 60),
+                                "pending" => Color.FromArgb(180, 83, 9),
+                                _ => FloraTheme.NeutralText
+                            },
                             _fPill);
                         break;
                     }
@@ -541,6 +559,13 @@ namespace CRMFlorafern
                         {
                             FloraTheme.DrawPill(
                                 g, rect, "Reminder sent",
+                                FloraTheme.NeutralSoft, FloraTheme.NeutralText, _fAction);
+                        }
+                        else if (!o.CanSendReminder)
+                        {
+                            // "Reminders off" / "No consent": explains why instead of a Send button.
+                            FloraTheme.DrawPill(
+                                g, rect, o.ReminderBlockedReason ?? "Cannot send",
                                 FloraTheme.NeutralSoft, FloraTheme.NeutralText, _fAction);
                         }
                         else if (!_session.Has(Feature.Actions))
@@ -571,7 +596,7 @@ namespace CRMFlorafern
         {
             if (e.RowIndex < 0 || e.ColumnIndex < 0 ||
                 grid.Columns[e.ColumnIndex].Name != ColAction ||
-                grid.Rows[e.RowIndex].Tag is not OccasionReminderDto o || o.ReminderSent)
+                grid.Rows[e.RowIndex].Tag is not OccasionReminderDto o || !CanClickSend(o))
             {
                 grid.Cursor = Cursors.Default;
                 return;
@@ -589,7 +614,7 @@ namespace CRMFlorafern
             if (grid.Columns[e.ColumnIndex].Name != ColAction)
                 return;
 
-            if (grid.Rows[e.RowIndex].Tag is not OccasionReminderDto occasion || occasion.ReminderSent)
+            if (grid.Rows[e.RowIndex].Tag is not OccasionReminderDto occasion || !CanClickSend(occasion))
                 return;
 
             var rect = ActionRect(grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false).Size);
