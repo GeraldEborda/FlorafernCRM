@@ -25,6 +25,7 @@ namespace CRMFlorafern
         private readonly RoundedButton btnEdit = PageKit.Button("Edit", 90);
         private readonly RoundedButton btnPlan = PageKit.Button("Change Plan", 130);
         private readonly RoundedButton btnToggle = PageKit.Button("Deactivate", 120);
+        private readonly RoundedButton btnOwnerPassword = PageKit.Button("Reset Owner Password", 190);
 
         public ShopsForm(ApiClient api)
         {
@@ -46,12 +47,13 @@ namespace CRMFlorafern
             btnEdit.Click += async (_, _) => { if (Selected() is TenantListItemDto t) await EditAsync(t); };
             btnPlan.Click += async (_, _) => await ChangePlanAsync();
             btnToggle.Click += async (_, _) => await ToggleAsync();
+            btnOwnerPassword.Click += (_, _) => ResetOwnerPassword();
 
             grid.CellFormatting += Grid_CellFormatting;
             grid.SelectionChanged += (_, _) => UpdateButtons();
             grid.CellDoubleClick += async (_, e) => { if (e.RowIndex >= 0 && Selected() is TenantListItemDto t) await EditAsync(t); };
 
-            Controls.Add(PageKit.Card("SUBSCRIBED SHOPS", grid, btnEdit, btnPlan, btnToggle));
+            Controls.Add(PageKit.Card("SUBSCRIBED SHOPS", grid, btnEdit, btnPlan, btnToggle, btnOwnerPassword));
             Controls.Add(PageKit.Header("Shops", "Every flower shop subscribed to Florafern CRM", btnNew));
 
             ResumeLayout(false);
@@ -130,7 +132,7 @@ namespace CRMFlorafern
         private void UpdateButtons()
         {
             var t = Selected();
-            btnEdit.Enabled = btnPlan.Enabled = btnToggle.Enabled = t != null;
+            btnEdit.Enabled = btnPlan.Enabled = btnToggle.Enabled = btnOwnerPassword.Enabled = t != null;
             btnToggle.Text = t is { IsActive: false } ? "Activate" : "Deactivate";
         }
 
@@ -140,6 +142,32 @@ namespace CRMFlorafern
 
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 await LoadAsync();
+        }
+
+        /// <summary>For an Owner who forgot their password: set a new one (asked twice) for them to change at sign-in.</summary>
+        private void ResetOwnerPassword()
+        {
+            if (Selected() is not TenantListItemDto t)
+                return;
+
+            OwnerPasswordResetDto? owner = null;
+
+            using var dialog = new ResetPasswordForm($"Owner of {t.Name}", async password =>
+            {
+                var result = await _service.ResetOwnerPasswordAsync(t.TenantId, password);
+                owner = result.Data;
+                return result;
+            });
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+
+            string who = owner != null ? $"{owner.OwnerName} ({owner.Username})" : $"The Owner of {t.Name}";
+
+            MessageBox.Show(this,
+                $"{who} can now sign in with the new password. Give it to them securely; " +
+                "they will be asked to choose their own password when they sign in. Any open sessions were signed out.",
+                "Owner password reset", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private async Task ChangePlanAsync()

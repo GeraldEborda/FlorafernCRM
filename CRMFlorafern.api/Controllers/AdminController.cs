@@ -205,6 +205,47 @@ public partial class AdminController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>
+    /// Sets a new password for a shop's Owner who forgot theirs (an Owner cannot be reset from the shop's
+    /// own Users screen). Their open sessions end, any sign-in lockout is lifted, and they must choose
+    /// their own password at the next sign-in.
+    /// </summary>
+    [HttpPost("tenants/{tenantId:int}/owner/reset-password")]
+    public async Task<ActionResult<OwnerPasswordResetDto>> ResetOwnerPassword(int tenantId, [FromBody] ResetPasswordRequest request)
+    {
+        var tenant = await _db.Tenants.FirstOrDefaultAsync(t => t.TenantId == tenantId);
+        if (tenant == null)
+            return NotFound(new { message = "Shop not found." });
+
+        if (UsersController.ValidateNewPassword(request?.NewPassword) is string error)
+            return BadRequest(new { message = error });
+
+        // Users are not tenant-filtered; each shop has one Owner.
+        var owner = await _db.Users
+            .Where(u => u.TenantId == tenantId && u.Role == UserRole.Owner)
+            .OrderBy(u => u.UserId)
+            .FirstOrDefaultAsync();
+
+        if (owner == null)
+            return NotFound(new { message = $"{tenant.Name} has no Owner account." });
+
+        var (hash, salt) = PasswordHasher.Hash(request!.NewPassword);
+        owner.PasswordHash = hash;
+        owner.PasswordSalt = salt;
+        owner.MustChangePassword = true;   // the Super Admin chose it: the Owner replaces it at the next sign-in
+
+        await _db.SaveChangesAsync();
+
+        SessionStore.RemoveAllForUser(owner.UserId);
+        LoginThrottle.Reset(owner.Username);   // an Owner locked out by wrong guesses can sign in right away
+
+        await _audit.LogAsync(AuditActions.OwnerPasswordReset,
+            $"Reset the password of {tenant.Name}'s Owner, {owner.FullName} ({owner.Username}). They must change it at the next sign-in.",
+            "User", owner.UserId, tenant.TenantId);
+
+        return Ok(new OwnerPasswordResetDto { OwnerName = owner.FullName, Username = owner.Username });
+    }
+
     // =============================================================
     // SUBSCRIPTIONS
     // =============================================================

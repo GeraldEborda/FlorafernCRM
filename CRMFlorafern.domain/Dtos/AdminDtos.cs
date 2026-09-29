@@ -46,6 +46,13 @@ public class CreateTenantRequest
     public string OwnerPassword { get; set; } = string.Empty;
 }
 
+/// <summary>Who got the new password (the password itself is never sent back).</summary>
+public class OwnerPasswordResetDto
+{
+    public string OwnerName { get; set; } = string.Empty;
+    public string Username { get; set; } = string.Empty;
+}
+
 public class UpdateTenantRequest
 {
     public string Name { get; set; } = string.Empty;

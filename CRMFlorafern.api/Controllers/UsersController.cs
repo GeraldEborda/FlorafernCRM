@@ -242,8 +242,8 @@ public class UsersController : ControllerBase
         if (user.Role == UserRole.Owner)
             return BadRequest(new { message = "Change your own password in Settings." });
 
-        if ((request.NewPassword ?? string.Empty).Length < 8)
-            return BadRequest(new { message = "The new password must be at least 8 characters." });
+        if (ValidateNewPassword(request.NewPassword) is string passwordError)
+            return BadRequest(new { message = passwordError });
 
         var (hash, salt) = PasswordHasher.Hash(request.NewPassword!);
         user.PasswordHash = hash;
@@ -278,6 +278,10 @@ public class UsersController : ControllerBase
     private bool OutsideOwnBranch(int? branchId) => _tenant.IsBranchRestricted && branchId != _tenant.BranchId;
 
     private ObjectResult Forbidden(string message) => StatusCode(StatusCodes.Status403Forbidden, new { message });
+
+    /// <summary>The rule for a password someone else sets (staff reset here, Owner reset by the Super Admin).</summary>
+    internal static string? ValidateNewPassword(string? password) =>
+        (password ?? string.Empty).Length < 8 ? "The new password must be at least 8 characters." : null;
 
     private static UserRole? ParseStaffRole(string? role) =>
         Enum.TryParse(role, ignoreCase: true, out UserRole parsed) && StaffRoles.Contains(parsed) ? parsed : null;

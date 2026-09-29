@@ -23,6 +23,7 @@ public static class AuditActions
     public const string StaffUpdated = "StaffUpdated";
     public const string StaffStatusChanged = "StaffStatusChanged";
     public const string PasswordReset = "PasswordReset";
+    public const string OwnerPasswordReset = "OwnerPasswordReset";
     public const string ShopCreated = "ShopCreated";
     public const string ShopUpdated = "ShopUpdated";
     public const string ShopStatusChanged = "ShopStatusChanged";
@@ -33,7 +34,7 @@ public static class AuditActions
     {
         Login, LoginFailed, AccountLocked, SaleCreated, SaleVoided, DiscountApproved, DiscountApprovalFailed, CustomerCreated, CustomerUpdated, CustomerStatusChanged, CustomerDeleted,
         BalancePayment, BalanceSettled, RewardClaimed,
-        StaffCreated, StaffUpdated, StaffStatusChanged, PasswordReset,
+        StaffCreated, StaffUpdated, StaffStatusChanged, PasswordReset, OwnerPasswordReset,
         ShopCreated, ShopUpdated, ShopStatusChanged, PlanChanged, SubscriptionCancelled
     };
 
@@ -58,6 +59,7 @@ public static class AuditActions
         StaffUpdated => "Staff account edited",
         StaffStatusChanged => "Staff account (de)activated",
         PasswordReset => "Password reset",
+        OwnerPasswordReset => "Owner password reset",
         ShopCreated => "Shop created",
         ShopUpdated => "Shop edited",
         ShopStatusChanged => "Shop (de)activated",

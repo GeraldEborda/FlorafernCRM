@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Drawing;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
@@ -8,11 +9,14 @@ using CRMFlorafern.Theme;
 
 namespace CRMFlorafern
 {
-    /// <summary>Owner: set a new password for a Manager/Florist who forgot theirs.</summary>
+    /// <summary>
+    /// Set a new password (asked twice): an Owner/Manager for a Manager/Florist who forgot theirs, or the
+    /// Super Admin for a shop's Owner.
+    /// </summary>
     public class ResetPasswordForm : Form
     {
-        private readonly UserService _service;
-        private readonly StaffUserDto _user;
+        private readonly string _subtitle;
+        private readonly Func<string, Task<ApiResult>> _reset;
 
         private readonly RoundedTextBox txtPassword = new();
         private readonly RoundedTextBox txtConfirm = new();
@@ -21,9 +25,17 @@ namespace CRMFlorafern
         private readonly Label lblError = new();
 
         public ResetPasswordForm(UserService service, StaffUserDto user)
+            : this($"{user.FullName} ({user.Username})",
+                   async password => await service.ResetPasswordAsync(user.UserId, password))
         {
-            _service = service;
-            _user = user;
+        }
+
+        /// <param name="subtitle">Whose password is set, shown under the title.</param>
+        /// <param name="reset">Sends the new password to the API.</param>
+        public ResetPasswordForm(string subtitle, Func<string, Task<ApiResult>> reset)
+        {
+            _subtitle = subtitle;
+            _reset = reset;
             BuildUi();
         }
 
@@ -53,7 +65,7 @@ namespace CRMFlorafern
 
             Controls.Add(new Label
             {
-                Text = $"{_user.FullName} ({_user.Username})",
+                Text = _subtitle,
                 ForeColor = FloraTheme.TextMuted,
                 AutoSize = true,
                 UseMnemonic = false,
@@ -126,7 +138,7 @@ namespace CRMFlorafern
 
             try
             {
-                var result = await _service.ResetPasswordAsync(_user.UserId, txtPassword.Text);
+                var result = await _reset(txtPassword.Text);
 
                 if (!result.Success)
                 {

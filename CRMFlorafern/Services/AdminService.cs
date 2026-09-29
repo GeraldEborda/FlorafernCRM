@@ -32,6 +32,12 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<object>(
                 () => _http.PutAsJsonAsync($"api/admin/tenants/{tenantId}/status", new SetTenantStatusRequest { IsActive = isActive }));
 
+        /// <summary>Sets a new password for the shop's Owner (they must change it at the next sign-in).</summary>
+        public Task<ApiResult<OwnerPasswordResetDto>> ResetOwnerPasswordAsync(int tenantId, string newPassword) =>
+            ApiCall.SendAsync<OwnerPasswordResetDto>(
+                () => _http.PostAsJsonAsync($"api/admin/tenants/{tenantId}/owner/reset-password",
+                    new ResetPasswordRequest { NewPassword = newPassword }));
+
         /// <summary>tenantId null = every shop's subscriptions.</summary>
         public Task<ApiResult<List<SubscriptionDto>>> GetSubscriptionsAsync(int? tenantId = null) =>
             ApiCall.SendAsync<List<SubscriptionDto>>(
