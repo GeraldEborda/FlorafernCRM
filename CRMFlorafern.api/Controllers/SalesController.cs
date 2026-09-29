@@ -419,12 +419,34 @@ namespace CRMFlorafern.api.Controllers
 
             const string invalid = "Approval failed: wrong username or password, or that account cannot approve discounts.";
 
+            // Same lockout as sign-in (shared counter): refused even with the right password.
+            if (LoginThrottle.IsLocked(username, out var wait))
+                return (null, LoginThrottle.LockedMessage(wait));
+
             // Users are not tenant-filtered, so limit to this shop explicitly.
             var approver = await _context.Users.AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Username == username && u.TenantId == _tenant.TenantId);
 
-            if (approver == null || !approver.IsActive || approver.Role is not (UserRole.Owner or UserRole.Manager) ||
-                !PasswordHasher.Verify(request.ApproverPassword!, approver.PasswordHash, approver.PasswordSalt))
+            bool passwordOk = approver != null &&
+                              PasswordHasher.Verify(request.ApproverPassword!, approver.PasswordHash, approver.PasswordSalt);
+
+            if (approver != null && !passwordOk)
+            {
+                // Only this shop's accounts are counted, so the dialog cannot lock out another shop's user.
+                if (LoginThrottle.RecordFailure(username))
+                {
+                    await _audit.LogAsync(AuditActions.AccountLocked,
+                        $"{approver.FullName} ({approver.Username}) was locked for {LoginThrottle.LockDuration.TotalMinutes:0} minutes " +
+                        $"after {LoginThrottle.MaxFailures} failed discount approvals.",
+                        "User", approver.UserId);
+                }
+            }
+            else if (passwordOk)
+            {
+                LoginThrottle.Reset(username);
+            }
+
+            if (approver == null || !passwordOk || !approver.IsActive || approver.Role is not (UserRole.Owner or UserRole.Manager))
                 return (null, invalid);
 
             if (approver.UserId == userId)

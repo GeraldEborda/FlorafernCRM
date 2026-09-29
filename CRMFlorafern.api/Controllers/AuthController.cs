@@ -34,18 +34,31 @@ public class AuthController : ControllerBase
         var user = await _db.Users
             .FirstOrDefaultAsync(u => u.Username == req.Username);
 
+        // Locked after too many wrong passwords: refused even with the right one. 429 (not 401), because
+        // the app replaces a 401's message with "Invalid username or password."
+        if (LoginThrottle.IsLocked(req.Username, out var wait))
+        {
+            await _audit.LogSignInAsync(AuditActions.LoginFailed, user, req.Username, "Account locked (too many failed attempts).");
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = LoginThrottle.LockedMessage(wait) });
+        }
+
+        // Unknown usernames count too, so a lockout does not reveal which usernames exist.
         if (user is null || !user.IsActive)
         {
             await _audit.LogSignInAsync(AuditActions.LoginFailed, user, req.Username,
                 user is null ? "Unknown username." : "Account is deactivated.");
+            await RecordFailureAsync(user, req.Username);
             return Unauthorized(new { message = "Invalid credentials." });
         }
 
         if (!PasswordHasher.Verify(req.Password, user.PasswordHash, user.PasswordSalt))
         {
             await _audit.LogSignInAsync(AuditActions.LoginFailed, user, req.Username, "Wrong password.");
+            await RecordFailureAsync(user, req.Username);
             return Unauthorized(new { message = "Invalid credentials." });
         }
+
+        LoginThrottle.Reset(req.Username);
 
         // Correct password, but the shop is deactivated or its subscription has expired.
         var access = await ShopAccess.LoadAsync(_db, user.UserId);
@@ -92,6 +105,16 @@ public class AuthController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, new { message = reason });
 
         return Ok(BuildResponse(user, access, token));
+    }
+
+    /// <summary>Counts a failed sign-in; logs it when this failure locks the username.</summary>
+    private async Task RecordFailureAsync(User? user, string username)
+    {
+        if (LoginThrottle.RecordFailure(username))
+        {
+            await _audit.LogSignInAsync(AuditActions.AccountLocked, user, username,
+                $"Locked for {LoginThrottle.LockDuration.TotalMinutes:0} minutes after {LoginThrottle.MaxFailures} failed sign-in attempts.");
+        }
     }
 
     private static LoginResponse BuildResponse(User user, ShopAccess access, string token) => new()
