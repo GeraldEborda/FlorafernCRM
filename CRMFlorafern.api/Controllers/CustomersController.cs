@@ -263,7 +263,8 @@ namespace CRMFlorafern.api.Controllers
 
         // =========================================================
         // PUT: api/customers/5/status
-        // Activate / deactivate (replaces deleting in the UI)
+        // Activate / deactivate. Customers are never deleted; this is
+        // the only way to take one out of active use.
         // =========================================================
 
         [HttpPut("{id:int}/status")]
@@ -286,52 +287,6 @@ namespace CRMFlorafern.api.Controllers
 
             await _audit.LogAsync(AuditActions.CustomerStatusChanged,
                 $"{(request.IsActive ? "Activated" : "Deactivated")} {NameOf(customer)}.", "Customer", customer.CustomerId);
-
-            return NoContent();
-        }
-
-        // =========================================================
-        // DELETE: api/customers/5
-        // Kept from your original controller (no longer used by the
-        // WinForms UI, which now deactivates instead).
-        // =========================================================
-
-        [HttpDelete("{id:int}")]
-        [SessionAuth(UserRole.Owner, UserRole.Manager)]
-        public async Task<IActionResult> DeleteCustomer(int id)
-        {
-            if (id <= 0)
-                return BadRequest(new { message = "Invalid customer ID." });
-
-            var customer = await _context.Customers
-                .FirstOrDefaultAsync(c => c.CustomerId == id);
-
-            if (customer == null)
-                return NotFound(new { message = "Customer not found." });
-
-            if (customer.OutstandingBalance > 0)
-            {
-                return Conflict(new
-                {
-                    message = "This customer cannot be deleted because they have an outstanding balance."
-                });
-            }
-
-            bool hasSales = await _context.SalesTransactions
-                .AnyAsync(s => s.CustomerId == id);
-
-            if (hasSales)
-            {
-                return Conflict(new
-                {
-                    message = "This customer has sales history and cannot be permanently deleted. Deactivate them instead."
-                });
-            }
-
-            _context.Customers.Remove(customer);
-            await _context.SaveChangesAsync();
-
-            await _audit.LogAsync(AuditActions.CustomerDeleted, $"Deleted {NameOf(customer)}.", "Customer", id);
 
             return NoContent();
         }

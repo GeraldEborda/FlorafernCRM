@@ -46,7 +46,6 @@ namespace CRMFlorafern
         private readonly RoundedButton btnEdit = new();
         private readonly RoundedButton btnSale = new();
         private readonly RoundedButton btnStatus = new();
-        private readonly RoundedButton btnDelete = new();
 
         // Stat tiles
         private readonly Label lblPurchases = new();
@@ -199,13 +198,6 @@ namespace CRMFlorafern
             btnStatus.Click += BtnStatus_Click;
             btnStatus.Visible = _session.CanManageCustomers;
 
-            btnDelete.Text = "Delete";
-            btnDelete.Size = new Size(100, 30);
-            btnDelete.Location = new Point(768, 70);
-            FloraTheme.StyleDanger(btnDelete);
-            btnDelete.Click += BtnDelete_Click;
-            btnDelete.Visible = _session.CanManageCustomers;
-
             card.Controls.Add(pnlAvatar);
             card.Controls.Add(lblName);
             card.Controls.Add(pillStatus);
@@ -214,7 +206,6 @@ namespace CRMFlorafern
             card.Controls.Add(btnEdit);
             card.Controls.Add(btnSale);
             card.Controls.Add(btnStatus);
-            card.Controls.Add(btnDelete);
         }
 
         private void BuildStatTiles(int y)
@@ -635,50 +626,6 @@ namespace CRMFlorafern
 
             NewSaleRequested = true;
             DialogResult = DialogResult.OK;
-        }
-
-        private async void BtnDelete_Click(object? sender, EventArgs e)
-        {
-            if (_detail == null)
-                return;
-
-            var confirm = MessageBox.Show(
-                this,
-                $"Permanently delete {_detail.FullName}?\n\n" +
-                "This cannot be undone. Customers who already have sales cannot be deleted " +
-                "(deactivate them instead).",
-                "Delete customer",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning);
-
-            if (confirm != DialogResult.Yes)
-                return;
-
-            UseWaitCursor = true;
-
-            try
-            {
-                var result = await _service.DeleteAsync(_detail.CustomerId);
-
-                if (!result.Success)
-                {
-                    MessageBox.Show(
-                        this,
-                        result.Message,
-                        "Unable to delete customer",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
-
-                    return;
-                }
-
-                Changed = true;
-                DialogResult = DialogResult.OK;
-            }
-            finally
-            {
-                UseWaitCursor = false;
-            }
         }
 
         private async void BtnStatus_Click(object? sender, EventArgs e)

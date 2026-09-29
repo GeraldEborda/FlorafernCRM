@@ -44,10 +44,6 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<CustomerDetailDto>(
                 () => _http.PutAsJsonAsync($"api/customers/{id}", request));
 
-        public Task<ApiResult<object>> DeleteAsync(int id) =>
-            ApiCall.SendAsync<object>(
-                () => _http.DeleteAsync($"api/customers/{id}"));
-
         public Task<ApiResult<object>> SetStatusAsync(int id, bool isActive) =>
             ApiCall.SendAsync<object>(
                 () => _http.PutAsJsonAsync(
