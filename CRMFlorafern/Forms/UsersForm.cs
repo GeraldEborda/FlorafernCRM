@@ -14,7 +14,8 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Users (staff management). Owner: add Manager/Florist accounts, edit them, set their branch
-    /// (Enterprise), (de)activate them and reset passwords. Manager: view only.
+    /// (Enterprise), (de)activate them and reset passwords. Manager: the same for Florist accounts
+    /// only; Manager and Owner rows are view only. A Manager assigned to a branch works at that branch.
     /// </summary>
     public class UsersForm : Form
     {
@@ -42,7 +43,12 @@ namespace CRMFlorafern
             Load += async (_, _) => await LoadAsync();
         }
 
-        private bool CanManage => _session.IsOwner;
+        private bool CanManage => _session.IsOwner || _session.IsManager;
+
+        /// <summary>The Owner manages every row; a Manager only Florists, and one assigned to a branch only at that branch.</summary>
+        private bool CanManageRow(StaffUserDto u) =>
+            _session.IsOwner ||
+            (_session.IsManager && u.Role == "Florist" && (!_session.IsBranchRestricted || u.BranchId == _session.BranchId));
 
         private void BuildUi()
         {
@@ -53,7 +59,7 @@ namespace CRMFlorafern
             btnNew.Visible = CanManage;
             btnNew.Click += async (_, _) => await EditAsync(null);
 
-            btnEdit.Click += async (_, _) => { if (Selected() is StaffUserDto u) await EditAsync(u); };
+            btnEdit.Click += async (_, _) => { if (Selected() is StaffUserDto u && CanManageRow(u)) await EditAsync(u); };
             btnToggle.Click += async (_, _) => await ToggleAsync();
             btnPassword.Click += async (_, _) => await ResetPasswordAsync();
 
@@ -61,7 +67,7 @@ namespace CRMFlorafern
             grid.SelectionChanged += (_, _) => UpdateButtons();
             grid.CellDoubleClick += async (_, e) =>
             {
-                if (CanManage && e.RowIndex >= 0 && Selected() is StaffUserDto u)
+                if (CanManage && e.RowIndex >= 0 && Selected() is StaffUserDto u && CanManageRow(u))
                     await EditAsync(u);
             };
 
@@ -152,9 +158,10 @@ namespace CRMFlorafern
         private void UpdateButtons()
         {
             var u = Selected();
-            bool staff = u != null && u.Role != "Owner";
+            bool manageable = u != null && CanManageRow(u);
+            bool staff = manageable && u!.Role != "Owner";
 
-            btnEdit.Enabled = u != null;
+            btnEdit.Enabled = manageable;
             btnToggle.Enabled = staff;
             btnPassword.Enabled = staff;
             btnToggle.Text = u is { IsActive: false } ? "Activate" : "Deactivate";
@@ -172,7 +179,10 @@ namespace CRMFlorafern
                     branches = result.Data.Where(b => b.IsActive).ToList();
             }
 
-            using var dialog = new UserEditForm(_service, user, branches, _session.Has(Feature.Branching));
+            // A Manager only creates/edits Florists, and one assigned to a branch only at that branch.
+            using var dialog = new UserEditForm(_service, user, branches, _session.Has(Feature.Branching),
+                floristOnly: _session.IsManager,
+                lockedBranchId: _session.IsManager && _session.IsBranchRestricted ? _session.BranchId : null);
 
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 await LoadAsync();
@@ -180,7 +190,7 @@ namespace CRMFlorafern
 
         private async Task ToggleAsync()
         {
-            if (Selected() is not StaffUserDto u || u.Role == "Owner")
+            if (Selected() is not StaffUserDto u || u.Role == "Owner" || !CanManageRow(u))
                 return;
 
             bool activate = !u.IsActive;
@@ -208,7 +218,7 @@ namespace CRMFlorafern
 
         private async Task ResetPasswordAsync()
         {
-            if (Selected() is not StaffUserDto u || u.Role == "Owner")
+            if (Selected() is not StaffUserDto u || u.Role == "Owner" || !CanManageRow(u))
                 return;
 
             using var dialog = new ResetPasswordForm(_service, u);

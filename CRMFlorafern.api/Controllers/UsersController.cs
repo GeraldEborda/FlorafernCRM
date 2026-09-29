@@ -13,8 +13,10 @@ using Microsoft.EntityFrameworkCore;
 namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
-/// Staff accounts of the signed-in shop. Owner and Manager can list them; only the Owner can
-/// create Manager/Florist accounts, edit them, set their branch, (de)activate them and reset passwords.
+/// Staff accounts of the signed-in shop. Owner and Manager can list them. The Owner can create
+/// Manager/Florist accounts, edit them, set their branch, (de)activate them and reset passwords.
+/// A Manager can do the same for Florists only (never another Manager or the Owner), and a Manager
+/// assigned to one branch only for Florists at that branch.
 /// Each shop has one Owner, created by the Super Admin; nobody can create or demote an Owner here.
 /// </summary>
 [ApiController]
@@ -65,7 +67,7 @@ public class UsersController : ControllerBase
     // =============================================================
 
     [HttpPost]
-    [SessionAuth(UserRole.Owner)]
+    [SessionAuth(UserRole.Owner, UserRole.Manager)]
     public async Task<ActionResult<StaffUserDto>> CreateStaff([FromBody] CreateStaffRequest request)
     {
         if (ValidateDetails(request.FirstName, request.LastName, request.Email, request.ContactNumber) is string error)
@@ -73,6 +75,15 @@ public class UsersController : ControllerBase
 
         if (ParseStaffRole(request.Role) is not UserRole role)
             return BadRequest(new { message = "Choose a role: Manager or Florist." });
+
+        if (CallerIsManager)
+        {
+            if (role != UserRole.Florist)
+                return Forbidden("Managers can only create Florist accounts.");
+
+            if (OutsideOwnBranch(request.BranchId))
+                return Forbidden(OwnBranchOnlyMessage);
+        }
 
         string username = (request.Username ?? string.Empty).Trim();
 
@@ -123,12 +134,21 @@ public class UsersController : ControllerBase
     // =============================================================
 
     [HttpPut("{id:int}")]
-    [SessionAuth(UserRole.Owner)]
+    [SessionAuth(UserRole.Owner, UserRole.Manager)]
     public async Task<ActionResult<StaffUserDto>> UpdateStaff(int id, [FromBody] UpdateStaffRequest request)
     {
         var user = await ShopUsers().Include(u => u.Branch).FirstOrDefaultAsync(u => u.UserId == id);
         if (user == null)
             return NotFound(new { message = "Staff account not found." });
+
+        if (CallerIsManager)
+        {
+            if (user.Role != UserRole.Florist || ParseStaffRole(request.Role) != UserRole.Florist)
+                return Forbidden(FloristsOnlyMessage);
+
+            if (OutsideOwnBranch(user.BranchId) || OutsideOwnBranch(request.BranchId))
+                return Forbidden(OwnBranchOnlyMessage);
+        }
 
         if (ValidateDetails(request.FirstName, request.LastName, request.Email, request.ContactNumber) is string error)
             return BadRequest(new { message = error });
@@ -172,12 +192,18 @@ public class UsersController : ControllerBase
     // =============================================================
 
     [HttpPut("{id:int}/status")]
-    [SessionAuth(UserRole.Owner)]
+    [SessionAuth(UserRole.Owner, UserRole.Manager)]
     public async Task<ActionResult<StaffUserDto>> SetStatus(int id, [FromBody] SetUserStatusRequest request)
     {
         var user = await ShopUsers().Include(u => u.Branch).FirstOrDefaultAsync(u => u.UserId == id);
         if (user == null)
             return NotFound(new { message = "Staff account not found." });
+
+        if (CallerIsManager && user.Role != UserRole.Florist)
+            return Forbidden(FloristsOnlyMessage);
+
+        if (CallerIsManager && OutsideOwnBranch(user.BranchId))
+            return Forbidden(OwnBranchOnlyMessage);
 
         if (user.Role == UserRole.Owner)
             return BadRequest(new { message = "The Owner account cannot be deactivated here. Please contact Florafern." });
@@ -197,12 +223,18 @@ public class UsersController : ControllerBase
     // =============================================================
 
     [HttpPut("{id:int}/password")]
-    [SessionAuth(UserRole.Owner)]
+    [SessionAuth(UserRole.Owner, UserRole.Manager)]
     public async Task<IActionResult> ResetPassword(int id, [FromBody] ResetPasswordRequest request)
     {
         var user = await ShopUsers().FirstOrDefaultAsync(u => u.UserId == id);
         if (user == null)
             return NotFound(new { message = "Staff account not found." });
+
+        if (CallerIsManager && user.Role != UserRole.Florist)
+            return Forbidden(FloristsOnlyMessage);
+
+        if (CallerIsManager && OutsideOwnBranch(user.BranchId))
+            return Forbidden(OwnBranchOnlyMessage);
 
         if (user.Role == UserRole.Owner)
             return BadRequest(new { message = "Change your own password in Settings." });
@@ -224,6 +256,22 @@ public class UsersController : ControllerBase
     // =============================================================
     // helpers
     // =============================================================
+
+    private const string FloristsOnlyMessage = "Managers can only manage Florist accounts.";
+    private const string OwnBranchOnlyMessage = "You can only manage Florists at your own branch.";
+
+    private UserRole? CurrentRole() =>
+        HttpContext.Items.TryGetValue(SessionAuthAttribute.UserRoleKey, out var r) && r is UserRole role ? role : null;
+
+    private bool CallerIsManager => CurrentRole() == UserRole.Manager;
+
+    /// <summary>
+    /// True when the caller is tied to one branch (Enterprise staff with an assigned branch) and
+    /// branchId is not that branch. "All branches" (null) is outside it too.
+    /// </summary>
+    private bool OutsideOwnBranch(int? branchId) => _tenant.IsBranchRestricted && branchId != _tenant.BranchId;
+
+    private ObjectResult Forbidden(string message) => StatusCode(StatusCodes.Status403Forbidden, new { message });
 
     private static UserRole? ParseStaffRole(string? role) =>
         Enum.TryParse(role, ignoreCase: true, out UserRole parsed) && StaffRoles.Contains(parsed) ? parsed : null;

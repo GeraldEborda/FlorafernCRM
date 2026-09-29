@@ -10,7 +10,10 @@ using CRMFlorafern.Theme;
 
 namespace CRMFlorafern
 {
-    /// <summary>Owner: add a Manager/Florist account, or edit a staff member's details, role and branch.</summary>
+    /// <summary>
+    /// Owner: add a Manager/Florist account, or edit a staff member's details, role and branch.
+    /// Manager: the same for Florists only (floristOnly), at their own branch when they have one (lockedBranchId).
+    /// </summary>
     public class UserEditForm : Form
     {
         private const int Left1 = 24, Left2 = 262, FieldW = 214;
@@ -18,6 +21,7 @@ namespace CRMFlorafern
         private readonly UserService _service;
         private readonly StaffUserDto? _existing;
         private readonly bool _showBranch;
+        private readonly bool _floristOnly;
 
         private readonly RoundedTextBox txtFirst = new();
         private readonly RoundedTextBox txtLast = new();
@@ -34,11 +38,13 @@ namespace CRMFlorafern
         private bool IsNew => _existing == null;
         private bool IsOwnerAccount => _existing?.Role == "Owner";
 
-        public UserEditForm(UserService service, StaffUserDto? existing, List<BranchDto> activeBranches, bool showBranch)
+        public UserEditForm(UserService service, StaffUserDto? existing, List<BranchDto> activeBranches, bool showBranch,
+            bool floristOnly = false, int? lockedBranchId = null)
         {
             _service = service;
             _existing = existing;
             _showBranch = showBranch && !IsOwnerAccount;
+            _floristOnly = floristOnly;
 
             BuildUi();
 
@@ -47,7 +53,7 @@ namespace CRMFlorafern
             foreach (var b in activeBranches)
                 cmbBranch.Items.Add(b);
 
-            cmbRole.Items.AddRange(new object[] { "Florist", "Manager" });
+            cmbRole.Items.AddRange(floristOnly ? new object[] { "Florist" } : new object[] { "Florist", "Manager" });
             cmbRole.SelectedIndex = 0;
 
             if (existing != null)
@@ -66,7 +72,10 @@ namespace CRMFlorafern
 
             cmbBranch.SelectedIndex = Math.Max(0, cmbBranch.Items.Cast<BranchDto>()
                 .ToList()
-                .FindIndex(b => b.BranchId == (existing?.BranchId ?? 0)));
+                .FindIndex(b => b.BranchId == (lockedBranchId ?? existing?.BranchId ?? 0)));
+
+            if (lockedBranchId != null)
+                cmbBranch.Enabled = false;
         }
 
         private void BuildUi()
@@ -118,7 +127,7 @@ namespace CRMFlorafern
             y += 64;
             Caption("Role", Left1, y);
             StyleCombo(cmbRole, Left1, y + 20);
-            cmbRole.Enabled = !IsOwnerAccount;
+            cmbRole.Enabled = !IsOwnerAccount && !_floristOnly;
 
             if (_showBranch)
             {
