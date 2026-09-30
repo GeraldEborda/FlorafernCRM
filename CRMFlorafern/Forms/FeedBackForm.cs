@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
 using CRMFlorafern.domain.Dtos;
+using CRMFlorafern.domain.Feedback;
 using CRMFlorafern.Services;
 using CRMFlorafern.Session;
 using CRMFlorafern.Theme;
@@ -15,6 +16,8 @@ namespace CRMFlorafern
     /// <summary>
     /// Feedback &amp; Inquiries: Inquiry / Complaint / Feedback entries.
     /// Florists can log and view; only Owner and Manager can update status / resolve.
+    /// A resolved "Feedback" entry is shown as Acknowledged (FeedbackStatus). An entry linked to a customer
+    /// shows the name as a link that opens the customer's profile.
     /// Create it with:  new FeedbackForm(apiClient, sessionContext)
     /// </summary>
     public class FeedbackForm : Form
@@ -24,9 +27,16 @@ namespace CRMFlorafern
         private const string ColStatus = "colStatus";
         private const string ColAction = "colAction";
 
-        private static readonly string[] Filters = { "All", "Inquiry", "Complaint", "Feedback", "Open", "In Progress", "Resolved" };
+        private const string CustomerTag = "Customer";
+
+        private static readonly string[] Filters =
+        {
+            "All", "Inquiry", "Complaint", FeedbackStatus.FeedbackType,
+            FeedbackStatus.Open, FeedbackStatus.InProgress, FeedbackStatus.Resolved, FeedbackStatus.Acknowledged
+        };
 
         private readonly FeedbackService _service;
+        private readonly CustomerService _customers;
         private readonly SessionContext _session;
 
         private List<FeedbackListItemDto> _all = new();
@@ -41,13 +51,14 @@ namespace CRMFlorafern
         private readonly RoundedButton btnNew = new();
         private readonly CardPanel[] _tiles = new CardPanel[4];
         private readonly Label[] _tileValues = new Label[4];
-        private readonly ChipPicker chipFilter = new(Filters, 700);
+        private readonly ChipPicker chipFilter = new(Filters, 860);
         private readonly CardPanel cardList = new();
         private readonly DataGridView grid = new();
 
         public FeedbackForm(ApiClient api, SessionContext session)
         {
             _service = new FeedbackService(api);
+            _customers = new CustomerService(api);
             _session = session;
 
             BuildUi();
@@ -125,7 +136,8 @@ namespace CRMFlorafern
             for (int i = 0; i < 4; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
             tiles.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            var captions = new[] { "Open", "In Progress", "Resolved", "Unresolved Complaints" };
+            // The third tile counts every closed entry: resolved inquiries/complaints and acknowledged feedback.
+            var captions = new[] { "Open", "In Progress", "Resolved / Acknowledged", "Unresolved Complaints" };
             var colors = new[] { FloraTheme.Warning, FloraTheme.Primary, FloraTheme.Success, FloraTheme.Danger };
             var margins = new[]
             {
@@ -290,10 +302,11 @@ namespace CRMFlorafern
 
             IEnumerable<FeedbackListItemDto> query = _all;
 
-            if (filter is "Inquiry" or "Complaint" or "Feedback")
+            // Status filters match what is shown: "Resolved" is inquiries/complaints, "Acknowledged" is feedback.
+            if (filter is "Inquiry" or "Complaint" or FeedbackStatus.FeedbackType)
                 query = query.Where(f => f.Type == filter);
-            else if (filter is "Open" or "In Progress" or "Resolved")
-                query = query.Where(f => f.Status == filter);
+            else if (filter != "All" && filter.Length > 0)
+                query = query.Where(f => FeedbackStatus.Display(f.Type, f.Status) == filter);
 
             var list = query.ToList();
 
@@ -302,7 +315,7 @@ namespace CRMFlorafern
 
             foreach (var f in list)
             {
-                int index = grid.Rows.Add(string.Empty, f.Type, f.Status, string.Empty);
+                int index = grid.Rows.Add(string.Empty, f.Type, FeedbackStatus.Display(f.Type, f.Status), string.Empty);
                 grid.Rows[index].Tag = f;
             }
 
@@ -361,9 +374,27 @@ namespace CRMFlorafern
                         TextRenderer.DrawText(
                             g, f.Subject, _fName, new Rectangle(tx, r.Y + 8, w, 20), FloraTheme.TextDark, left);
 
-                        TextRenderer.DrawText(
-                            g, $"{f.ContactName}  {FloraTheme.Bullet}  {f.CreatedAt.ToLocalTime():yyyy-MM-dd}", _fSmall,
-                            new Rectangle(tx, r.Y + 28, w, 16), FloraTheme.TextMuted, left);
+                        string date = f.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd");
+
+                        if (CustomerLink(f) is (Rectangle name, Rectangle pill))
+                        {
+                            // Linked to a customer: the name is a link to their profile, tagged "Customer".
+                            name.Offset(r.Location);
+                            pill.Offset(r.Location);
+
+                            TextRenderer.DrawText(g, f.ContactName, _fSmall, name, FloraTheme.Primary, left);
+                            FloraTheme.DrawPill(g, pill, CustomerTag, FloraTheme.SoftPurple, FloraTheme.Primary, _fPill);
+                            TextRenderer.DrawText(
+                                g, $"{FloraTheme.Bullet}  {date}", _fSmall,
+                                new Rectangle(pill.Right + 8, r.Y + 28, Math.Max(10, r.Right - pill.Right - 14), 16),
+                                FloraTheme.TextMuted, left);
+                        }
+                        else
+                        {
+                            TextRenderer.DrawText(
+                                g, $"{f.ContactName}  {FloraTheme.Bullet}  {date}", _fSmall,
+                                new Rectangle(tx, r.Y + 28, w, 16), FloraTheme.TextMuted, left);
+                        }
 
                         TextRenderer.DrawText(
                             g, f.Message, _fSmall,
@@ -383,11 +414,12 @@ namespace CRMFlorafern
 
                 case ColStatus:
                     {
-                        (Color back, Color fore) = StatusColors(f.Status);
+                        string status = FeedbackStatus.Display(f.Type, f.Status);
+                        (Color back, Color fore) = StatusColors(status);
 
                         FloraTheme.DrawPill(
-                            g, new Rectangle(r.X + (r.Width - 90) / 2, r.Y + (r.Height - 22) / 2, 90, 22),
-                            f.Status, back, fore, _fPill);
+                            g, new Rectangle(r.X + (r.Width - 100) / 2, r.Y + (r.Height - 22) / 2, 100, 22),
+                            status, back, fore, _fPill);
                         break;
                     }
 
@@ -398,7 +430,8 @@ namespace CRMFlorafern
                             var rect = ActionRect(r.Size);
                             rect.Offset(r.Location);
 
-                            bool resolved = f.Status == "Resolved";
+                            // Resolved / acknowledged entries are read-only.
+                            bool resolved = f.Status == FeedbackStatus.Resolved;
 
                             FloraTheme.DrawPill(
                                 g, rect, resolved ? "View" : "Update Status",
@@ -420,12 +453,34 @@ namespace CRMFlorafern
             _ => (Color.FromArgb(219, 234, 254), Color.FromArgb(37, 99, 235)) // Inquiry
         };
 
-        private static (Color Back, Color Fore) StatusColors(string status) => status switch
+        private static (Color Back, Color Fore) StatusColors(string displayStatus) => displayStatus switch
         {
-            "Resolved" => (FloraTheme.SuccessSoft, FloraTheme.Success),
-            "In Progress" => (Color.FromArgb(254, 243, 199), Color.FromArgb(180, 83, 9)),
+            FeedbackStatus.Resolved or FeedbackStatus.Acknowledged => (FloraTheme.SuccessSoft, FloraTheme.Success),
+            FeedbackStatus.InProgress => (Color.FromArgb(254, 243, 199), Color.FromArgb(180, 83, 9)),
             _ => (FloraTheme.NeutralSoft, FloraTheme.NeutralText) // Open
         };
+
+        /// <summary>
+        /// Where the linked customer's name and its "Customer" tag are drawn in the entry cell, relative to the
+        /// cell; null when the entry is not linked to a customer.
+        /// </summary>
+        private (Rectangle Name, Rectangle Pill)? CustomerLink(FeedbackListItemDto f)
+        {
+            if (f.CustomerId is null)
+                return null;
+
+            const TextFormatFlags measure = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            const int textX = 12 + 34 + 12;   // after the type badge, as in Grid_CellPainting
+
+            int nameWidth = Math.Min(260, TextRenderer.MeasureText(f.ContactName, _fSmall, Size.Empty, measure).Width + 2);
+            int pillWidth = TextRenderer.MeasureText(CustomerTag, _fPill, Size.Empty, measure).Width + 14;
+
+            var name = new Rectangle(textX, 28, nameWidth, 16);
+            return (name, new Rectangle(name.Right + 6, 28, pillWidth, 16));
+        }
+
+        private bool OnCustomerLink(FeedbackListItemDto f, Point cellPoint) =>
+            CustomerLink(f) is (Rectangle name, Rectangle pill) && Rectangle.Union(name, pill).Contains(cellPoint);
 
         // =========================================================
         // MOUSE + ACTIONS
@@ -433,25 +488,42 @@ namespace CRMFlorafern
 
         private void Grid_CellMouseMove(object? sender, DataGridViewCellMouseEventArgs e)
         {
-            if (!CanResolve || e.RowIndex < 0 || e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex].Name != ColAction)
+            bool hand = false;
+
+            if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && grid.Rows[e.RowIndex].Tag is FeedbackListItemDto f)
             {
-                grid.Cursor = Cursors.Default;
-                return;
+                string col = grid.Columns[e.ColumnIndex].Name;
+
+                if (col == ColEntry)
+                    hand = OnCustomerLink(f, e.Location);
+                else if (col == ColAction && CanResolve)
+                    hand = ActionRect(grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false).Size).Contains(e.Location);
             }
 
-            var rect = ActionRect(grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false).Size);
-            grid.Cursor = rect.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
+            grid.Cursor = hand ? Cursors.Hand : Cursors.Default;
         }
 
         private async void Grid_CellMouseClick(object? sender, DataGridViewCellMouseEventArgs e)
         {
-            if (!CanResolve || e.Button != MouseButtons.Left || e.RowIndex < 0 || e.ColumnIndex < 0)
-                return;
-
-            if (grid.Columns[e.ColumnIndex].Name != ColAction)
+            if (e.Button != MouseButtons.Left || e.RowIndex < 0 || e.ColumnIndex < 0)
                 return;
 
             if (grid.Rows[e.RowIndex].Tag is not FeedbackListItemDto item)
+                return;
+
+            // The linked customer's name opens their profile (anyone who can see this screen).
+            if (grid.Columns[e.ColumnIndex].Name == ColEntry)
+            {
+                if (item.CustomerId is int customerId && OnCustomerLink(item, e.Location))
+                {
+                    using var profile = new CustomerProfileForm(_customers, _session, customerId);
+                    profile.ShowDialog(this);
+                }
+
+                return;
+            }
+
+            if (!CanResolve || grid.Columns[e.ColumnIndex].Name != ColAction)
                 return;
 
             var rect = ActionRect(grid.GetCellDisplayRectangle(e.ColumnIndex, e.RowIndex, false).Size);
@@ -467,7 +539,7 @@ namespace CRMFlorafern
 
         private async void BtnNew_Click(object? sender, EventArgs e)
         {
-            using var dialog = new NewFeedbackForm(_service);
+            using var dialog = new NewFeedbackForm(_service, _customers);
 
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 await LoadAsync();

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Feedback;
 using CRMFlorafern.domain.Tenancy;
 using Microsoft.EntityFrameworkCore;
 
@@ -162,6 +163,10 @@ public static class EngagementSeeder
             var topic = topics[i];
             DateTime created = dates[i];
             string status = i < resolved ? "Resolved" : i < resolved + inProgress ? "In Progress" : "Open";
+
+            // Feedback is only open or acknowledged (FeedbackStatus): it has no In Progress step.
+            if (topic.Type == FeedbackStatus.FeedbackType && status == "In Progress")
+                status = "Open";
 
             var entry = new CustomerFeedback
             {

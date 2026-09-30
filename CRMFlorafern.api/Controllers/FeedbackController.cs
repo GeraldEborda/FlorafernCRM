@@ -3,6 +3,7 @@ using CRMFlorafern.api.Security;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
+using CRMFlorafern.domain.Feedback;
 using CRMFlorafern.infrastructure.data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,14 +13,15 @@ namespace CRMFlorafern.api.Controllers;
 /// <summary>
 /// Feedback &amp; Inquiries: Inquiry, Complaint, or Feedback entries.
 /// Florists can create and view; only Owner and Manager can resolve or change status.
+/// Inquiries and complaints: Open ↔ In Progress → Resolved (note required). Feedback: Open → Acknowledged
+/// (stored as Resolved, reply optional). Resolved / acknowledged entries are read-only (FeedbackStatus).
 /// </summary>
 [ApiController]
 [Route("api/feedback")]
 [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
 public class FeedbackController : ControllerBase
 {
-    private static readonly string[] Types = { "Inquiry", "Complaint", "Feedback" };
-    private static readonly string[] Statuses = { "Open", "In Progress", "Resolved" };
+    private static readonly string[] Types = { "Inquiry", "Complaint", FeedbackStatus.FeedbackType };
 
     private readonly CrmDbContext _db;
     private readonly AuditLogger _audit;
@@ -150,26 +152,53 @@ public class FeedbackController : ControllerBase
         if (entry == null)
             return NotFound(new { message = "Entry not found." });
 
-        string status = (request.Status ?? string.Empty).Trim();
-        string? match = Statuses.FirstOrDefault(s => s.Equals(status, StringComparison.OrdinalIgnoreCase));
+        bool isFeedback = FeedbackStatus.IsFeedback(entry.Type);
+
+        // A resolved (or acknowledged) entry is a closed record: it can be viewed, not changed.
+        if (entry.Status == FeedbackStatus.Resolved)
+        {
+            return BadRequest(new
+            {
+                message = $"This entry was already {FeedbackStatus.Display(entry.Type, entry.Status).ToLowerInvariant()} and can no longer be changed."
+            });
+        }
+
+        // "Acknowledged" is accepted as the name of Resolved for feedback; it is stored as Resolved.
+        string? match = FeedbackStatus.ToStored(request.Status);
+
+        // ...but only for feedback: an inquiry or complaint is resolved, not acknowledged.
+        if (!isFeedback && string.Equals((request.Status ?? string.Empty).Trim(), FeedbackStatus.Acknowledged,
+                StringComparison.OrdinalIgnoreCase))
+            match = null;
 
         if (match == null)
-            return BadRequest(new { message = "Status must be Open, In Progress, or Resolved." });
+        {
+            return BadRequest(new
+            {
+                message = isFeedback
+                    ? "Status must be Open or Acknowledged."
+                    : "Status must be Open, In Progress, or Resolved."
+            });
+        }
+
+        // Feedback is not worked on like a problem: it is only open or acknowledged.
+        if (isFeedback && match == FeedbackStatus.InProgress)
+            return BadRequest(new { message = "Feedback is either open or acknowledged; it has no In Progress step." });
 
         string? resolution = string.IsNullOrWhiteSpace(request.Resolution) ? null : request.Resolution!.Trim();
 
-        if (match == "Resolved" && resolution == null)
+        if (match == FeedbackStatus.Resolved && resolution == null && FeedbackStatus.NoteRequired(entry.Type))
             return BadRequest(new { message = "Please add a short resolution note before marking this as resolved." });
 
         if (resolution != null && resolution.Length > 1000)
             return BadRequest(new { message = "The resolution note must be 1000 characters or fewer." });
 
-        bool resolvedNow = match == "Resolved" && entry.Status != "Resolved";
+        bool resolvedNow = match == FeedbackStatus.Resolved;
 
         entry.Status = match;
         entry.Resolution = resolution ?? entry.Resolution;
 
-        if (match == "Resolved")
+        if (match == FeedbackStatus.Resolved)
         {
             entry.ResolvedAt = DateTime.UtcNow;
             entry.ResolvedByUserId = CurrentUserId();
@@ -184,9 +213,12 @@ public class FeedbackController : ControllerBase
 
         if (resolvedNow)
         {
-            await _audit.LogAsync(AuditActions.FeedbackResolved,
-                $"Resolved {entry.Type.ToLowerInvariant()} \"{entry.Subject}\" from {entry.ContactName}: {entry.Resolution}",
-                "Feedback", entry.FeedbackId);
+            string details = isFeedback
+                ? $"Acknowledged feedback \"{entry.Subject}\" from {entry.ContactName}" +
+                  (string.IsNullOrEmpty(entry.Resolution) ? "." : $": {entry.Resolution}")
+                : $"Resolved {entry.Type.ToLowerInvariant()} \"{entry.Subject}\" from {entry.ContactName}: {entry.Resolution}";
+
+            await _audit.LogAsync(AuditActions.FeedbackResolved, details, "Feedback", entry.FeedbackId);
         }
 
         return NoContent();

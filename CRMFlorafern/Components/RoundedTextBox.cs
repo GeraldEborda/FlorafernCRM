@@ -12,7 +12,7 @@ namespace CRMFlorafern.Components
     /// Text input with a soft rounded border that turns violet when focused
     /// (replaces the square black-bordered TextBox).
     /// Works like a TextBox: Text, PlaceholderText, MaxLength, Multiline, ScrollBars,
-    /// UseSystemPasswordChar, ReadOnly, Clear(), Focus(), TextChanged.
+    /// UseSystemPasswordChar, ReadOnly, Clear(), Focus(), TextChanged, KeyDown.
     /// </summary>
     public class RoundedTextBox : Control
     {
@@ -41,6 +41,7 @@ namespace CRMFlorafern.Components
             _tb.GotFocus += (_, _) => { _focused = true; Invalidate(); };
             _tb.LostFocus += (_, _) => { _focused = false; Invalidate(); };
             _tb.TextChanged += (_, e) => OnTextChanged(e);
+            _tb.KeyDown += (_, e) => OnKeyDown(e);
 
             Controls.Add(_tb);
             DoLayoutInner();
