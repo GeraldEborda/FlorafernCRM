@@ -200,6 +200,14 @@ namespace CRMFlorafern
                     return;
                 }
 
+                // The reminder is recorded; say whether it was also emailed to the customer.
+                if (!string.IsNullOrEmpty(result.Data?.EmailNote))
+                {
+                    MessageBox.Show(this, "The reminder was recorded.\n\n" + result.Data.EmailNote, "Reminder",
+                        MessageBoxButtons.OK,
+                        result.Data.EmailNote.StartsWith("Emailed") ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                }
+
                 DialogResult = DialogResult.OK;
             }
             finally

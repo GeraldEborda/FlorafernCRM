@@ -400,6 +400,10 @@ namespace CRMFlorafern.infrastructure.data
             {
                 entity.HasKey(x => x.CampaignRecipientId);
 
+                entity.Property(x => x.Email).HasMaxLength(200);
+                entity.Property(x => x.DeliveryStatus).HasMaxLength(20);
+                entity.Property(x => x.Error).HasMaxLength(300);
+
                 // Deleting a customer removes them from campaign history instead of blocking the delete.
                 entity.HasOne(x => x.Customer)
                     .WithMany()

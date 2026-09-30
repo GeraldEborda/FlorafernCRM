@@ -57,4 +57,10 @@ public class NotificationDto
     public bool IsRead { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? SentAt { get; set; }
+
+    /// <summary>
+    /// Only in the answer to "send reminder": what happened to the email ("Emailed to ...", or why it
+    /// failed). Empty when no email was attempted (no address, or email is not set up on the server).
+    /// </summary>
+    public string EmailNote { get; set; } = string.Empty;
 }

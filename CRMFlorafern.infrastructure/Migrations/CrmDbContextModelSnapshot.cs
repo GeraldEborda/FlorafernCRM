@@ -132,6 +132,21 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<int>("CustomerId")
                         .HasColumnType("int");
 
+                    b.Property<string>("DeliveryStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("TenantId")
                         .HasColumnType("int");
 
@@ -490,6 +505,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                     b.Property<int?>("CreatedByUserId")
                         .HasColumnType("int");
 
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("int");
+
                     b.Property<string>("Message")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -507,6 +525,9 @@ namespace CRMFlorafern.infrastructure.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<int?>("SentByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SentCount")
                         .HasColumnType("int");
 
                     b.Property<string>("Status")

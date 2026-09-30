@@ -1,5 +1,6 @@
 using CRMFlorafern.api.Analytics;
 using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Email;
 using CRMFlorafern.api.Marketing;
 using CRMFlorafern.api.Messaging;
 using CRMFlorafern.api.Security;
@@ -8,14 +9,16 @@ using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
 using CRMFlorafern.domain.Messaging;
 using CRMFlorafern.infrastructure.data;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
-/// Marketing Campaigns: draft a message for an audience of consenting customers, then record it as
-/// sent. Nothing is actually sent from here - the same pattern as occasion reminders.
+/// Marketing Campaigns: draft a message for an audience of consenting customers. Email campaigns are
+/// sent by the app (send-email, with a result per recipient); SMS and Facebook campaigns are sent by
+/// staff themselves and then recorded with "Mark as Sent".
 /// </summary>
 [ApiController]
 [Route("api/campaigns")]
@@ -39,11 +42,18 @@ public class CampaignsController : ControllerBase
 
     private readonly CrmDbContext _db;
     private readonly AuditLogger _audit;
+    private readonly ITenantContext _tenant;
+    private readonly IEmailSender _email;
+    private readonly CampaignEmailDispatcher _dispatcher;
 
-    public CampaignsController(CrmDbContext db, AuditLogger audit)
+    public CampaignsController(CrmDbContext db, AuditLogger audit, ITenantContext tenant, IEmailSender email,
+        CampaignEmailDispatcher dispatcher)
     {
         _db = db;
         _audit = audit;
+        _tenant = tenant;
+        _email = email;
+        _dispatcher = dispatcher;
     }
 
     // =============================================================
@@ -65,13 +75,36 @@ public class CampaignsController : ControllerBase
 
         return Ok(campaigns.Select(c =>
         {
-            int count = c.Status == "Sent"
+            int count = c.Status != CampaignStatus.Draft
                 ? c.RecipientCount
                 : audience.Filter(c.Audience, c.Channel).Count;
 
             return ToDto(c, count, names);
         }).ToList());
     }
+
+    // =============================================================
+    // GET: api/campaigns/5   (the screen polls this while a campaign is Sending)
+    // =============================================================
+
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<CampaignDto>> GetCampaign(int id)
+    {
+        var campaign = await _db.MarketingCampaigns.AsNoTracking().FirstOrDefaultAsync(c => c.CampaignId == id);
+        if (campaign == null)
+            return NotFound(new { message = "Campaign not found." });
+
+        return Ok(await ToDtoAsync(campaign));
+    }
+
+    // =============================================================
+    // GET: api/campaigns/email-settings
+    // =============================================================
+
+    /// <summary>Whether Send Email can work, and the demo redirect address if one is set.</summary>
+    [HttpGet("email-settings")]
+    public ActionResult<CampaignEmailSettingsDto> GetEmailSettings() =>
+        Ok(new CampaignEmailSettingsDto { Configured = _email.IsConfigured, RedirectAllTo = _email.RedirectAllTo });
 
     // =============================================================
     // GET: api/campaigns/audiences
@@ -105,34 +138,55 @@ public class CampaignsController : ControllerBase
         if (campaign == null)
             return NotFound(new { message = "Campaign not found." });
 
-        List<CampaignAudience.Member> members;
-
-        if (campaign.Status == "Sent")
-        {
-            members = await _db.CampaignRecipients
-                .AsNoTracking()
-                .Where(r => r.CampaignId == id)
-                .Select(r => new CampaignAudience.Member(r.CustomerId, r.Customer!.FirstName, r.Customer.LastName,
-                    r.Customer.ContactNumber, r.Customer.Email))
-                .ToListAsync();
-        }
-        else
-        {
-            members = (await CampaignAudience.LoadAsync(_db)).Filter(campaign.Audience, campaign.Channel);
-        }
-
         string shopName = await ShopName.OfAsync(_db, campaign.TenantId);
 
-        return Ok(members
-            .OrderBy(m => m.FirstName)
-            .ThenBy(m => m.LastName)
-            .Select(m => new CampaignRecipientDto
+        if (campaign.Status == CampaignStatus.Draft)
+        {
+            var members = (await CampaignAudience.LoadAsync(_db)).Filter(campaign.Audience, campaign.Channel);
+
+            return Ok(members
+                .OrderBy(m => m.FirstName)
+                .ThenBy(m => m.LastName)
+                .Select(m => new CampaignRecipientDto
+                {
+                    CustomerId = m.CustomerId,
+                    CustomerName = $"{m.FirstName} {m.LastName}".Trim(),
+                    ContactNumber = m.ContactNumber,
+                    Email = m.Email,
+                    PersonalizedMessage = MessageTemplate.Fill(campaign.Message, m.FirstName, shopName)
+                })
+                .ToList());
+        }
+
+        // Sending or Sent: the saved list, with what happened to each email.
+        var saved = await _db.CampaignRecipients
+            .AsNoTracking()
+            .Where(r => r.CampaignId == id)
+            .Select(r => new
             {
-                CustomerId = m.CustomerId,
-                CustomerName = $"{m.FirstName} {m.LastName}".Trim(),
-                ContactNumber = m.ContactNumber,
-                Email = m.Email,
-                PersonalizedMessage = MessageTemplate.Fill(campaign.Message, m.FirstName, shopName)
+                r.CustomerId,
+                r.Customer!.FirstName,
+                r.Customer.LastName,
+                r.Customer.ContactNumber,
+                CurrentEmail = r.Customer.Email,
+                r.Email,
+                r.DeliveryStatus,
+                r.Error
+            })
+            .ToListAsync();
+
+        return Ok(saved
+            .OrderBy(r => r.FirstName)
+            .ThenBy(r => r.LastName)
+            .Select(r => new CampaignRecipientDto
+            {
+                CustomerId = r.CustomerId,
+                CustomerName = $"{r.FirstName} {r.LastName}".Trim(),
+                ContactNumber = r.ContactNumber,
+                Email = r.Email ?? r.CurrentEmail,   // the address it was sent to, when the app emailed it
+                PersonalizedMessage = MessageTemplate.Fill(campaign.Message, r.FirstName, shopName),
+                DeliveryStatus = r.DeliveryStatus ?? string.Empty,
+                Error = r.Error ?? string.Empty
             })
             .ToList());
     }
@@ -171,7 +225,7 @@ public class CampaignsController : ControllerBase
             return NotFound(new { message = "Campaign not found." });
 
         if (campaign.Status != "Draft")
-            return BadRequest(new { message = "A campaign that was already sent cannot be changed." });
+            return BadRequest(new { message = "A campaign that is being sent or was already sent cannot be changed." });
 
         if (Validate(request) is string error)
             return BadRequest(new { message = error });
@@ -201,7 +255,83 @@ public class CampaignsController : ControllerBase
     }
 
     // =============================================================
-    // POST: api/campaigns/5/send   (record that it was sent)
+    // POST: api/campaigns/5/send-email   (Email campaigns: the app sends it)
+    // =============================================================
+
+    /// <summary>
+    /// Starts emailing the campaign to its audience (consenting customers with an email address) and
+    /// returns at once with Status = Sending; the emails go out in the background
+    /// (CampaignEmailDispatcher) and GET api/campaigns/{id} shows the progress. The recipient list is
+    /// frozen here, as with Mark as Sent.
+    /// </summary>
+    [HttpPost("{id:int}/send-email")]
+    public async Task<ActionResult<CampaignDto>> SendEmail(int id)
+    {
+        var campaign = await _db.MarketingCampaigns.FirstOrDefaultAsync(c => c.CampaignId == id);
+        if (campaign == null)
+            return NotFound(new { message = "Campaign not found." });
+
+        if (campaign.Channel != "Email")
+            return BadRequest(new { message = $"Only Email campaigns can be sent from here. Send this {campaign.Channel} campaign yourself, then use Mark as Sent." });
+
+        if (campaign.Status == CampaignStatus.Sending)
+            return Conflict(new { message = "This campaign is being sent right now." });
+
+        if (campaign.Status != CampaignStatus.Draft)
+            return BadRequest(new { message = "This campaign was already sent." });
+
+        if (!_email.IsConfigured)
+            return BadRequest(new { message = EmailSenderMessages.NotConfigured });
+
+        var recipients = (await CampaignAudience.LoadAsync(_db)).Filter(campaign.Audience, campaign.Channel);
+
+        if (recipients.Count == 0)
+            return BadRequest(new { message = "No consenting customers with an email address are in this audience." });
+
+        // Claim it: only one request can move it from Draft to Sending, so a double click or a retry
+        // can never send the same campaign twice.
+        int claimed = await _db.MarketingCampaigns
+            .Where(c => c.CampaignId == id && c.Status == CampaignStatus.Draft)
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, CampaignStatus.Sending));
+
+        if (claimed == 0)
+            return Conflict(new { message = "This campaign is already being sent." });
+
+        try
+        {
+            // Freeze who it goes to (and to which address), so later changes do not rewrite history.
+            foreach (var m in recipients)
+            {
+                campaign.Recipients.Add(new CampaignRecipient
+                {
+                    CustomerId = m.CustomerId,
+                    Email = m.Email.Trim(),
+                    DeliveryStatus = DeliveryStatus.Pending
+                });
+            }
+
+            campaign.Status = CampaignStatus.Sending;
+            campaign.SentByUserId = CurrentUserId();
+            campaign.RecipientCount = recipients.Count;
+
+            await _db.SaveChangesAsync();
+        }
+        catch
+        {
+            // Nothing was sent: give the campaign back as a draft.
+            await _db.MarketingCampaigns
+                .Where(c => c.CampaignId == id && c.Status == CampaignStatus.Sending)
+                .ExecuteUpdateAsync(set => set.SetProperty(c => c.Status, CampaignStatus.Draft));
+            throw;
+        }
+
+        _dispatcher.Start(id, campaign.TenantId, _tenant.Tier ?? SubscriptionTier.Small, _tenant.BranchId, CurrentUserId());
+
+        return Accepted(await ToDtoAsync(campaign));
+    }
+
+    // =============================================================
+    // POST: api/campaigns/5/send   (SMS / Facebook: record that it was sent)
     // =============================================================
 
     [HttpPost("{id:int}/send")]
@@ -211,8 +341,11 @@ public class CampaignsController : ControllerBase
         if (campaign == null)
             return NotFound(new { message = "Campaign not found." });
 
-        if (campaign.Status == "Sent")
+        if (campaign.Status != CampaignStatus.Draft)
             return BadRequest(new { message = "This campaign was already marked as sent." });
+
+        if (campaign.Channel == "Email")
+            return BadRequest(new { message = "Email campaigns are sent by the app: use Send Email." });
 
         var recipients = (await CampaignAudience.LoadAsync(_db)).Filter(campaign.Audience, campaign.Channel);
 
@@ -282,7 +415,7 @@ public class CampaignsController : ControllerBase
 
     private async Task<CampaignDto> ToDtoAsync(MarketingCampaign c)
     {
-        int count = c.Status == "Sent"
+        int count = c.Status != CampaignStatus.Draft
             ? c.RecipientCount
             : (await CampaignAudience.LoadAsync(_db)).Filter(c.Audience, c.Channel).Count;
 
@@ -302,7 +435,13 @@ public class CampaignsController : ControllerBase
         CreatedAt = c.CreatedAt,
         CreatedBy = c.CreatedByUserId is int cb && names.TryGetValue(cb, out var cn) ? cn : string.Empty,
         SentAt = c.SentAt,
-        SentBy = c.SentByUserId is int sb && names.TryGetValue(sb, out var sn) ? sn : string.Empty
+        SentBy = c.SentByUserId is int sb && names.TryGetValue(sb, out var sn) ? sn : string.Empty,
+
+        // Emailed by the app: it is Sending, or it has per-recipient results. (An Email campaign recorded
+        // with Mark as Sent before Send Email existed has neither.)
+        Emailed = c.Channel == "Email" && (c.Status == CampaignStatus.Sending || c.SentCount + c.FailedCount > 0),
+        SentCount = c.SentCount,
+        FailedCount = c.FailedCount
     };
 
     private int? CurrentUserId() =>

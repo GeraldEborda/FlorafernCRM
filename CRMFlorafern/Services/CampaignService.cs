@@ -40,7 +40,24 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<object>(
                 () => _http.DeleteAsync($"api/campaigns/{campaignId}"));
 
-        /// <summary>Records the campaign as sent (the app does not send messages itself).</summary>
+        /// <summary>One campaign, to follow an Email campaign while it is Sending.</summary>
+        public Task<ApiResult<CampaignDto>> GetAsync(int campaignId) =>
+            ApiCall.SendAsync<CampaignDto>(
+                () => _http.GetAsync($"api/campaigns/{campaignId}"));
+
+        /// <summary>Whether the server can send email, and the demo redirect address if one is set.</summary>
+        public Task<ApiResult<CampaignEmailSettingsDto>> GetEmailSettingsAsync() =>
+            ApiCall.SendAsync<CampaignEmailSettingsDto>(
+                () => _http.GetAsync("api/campaigns/email-settings"));
+
+        /// <summary>
+        /// Email campaigns: starts sending. Returns at once with Status = Sending; follow it with GetAsync.
+        /// </summary>
+        public Task<ApiResult<CampaignDto>> SendEmailAsync(int campaignId) =>
+            ApiCall.SendAsync<CampaignDto>(
+                () => _http.PostAsync($"api/campaigns/{campaignId}/send-email", null));
+
+        /// <summary>SMS / Facebook campaigns: records the campaign as sent (staff sent the messages themselves).</summary>
         public Task<ApiResult<CampaignDto>> MarkAsSentAsync(int campaignId) =>
             ApiCall.SendAsync<CampaignDto>(
                 () => _http.PostAsync($"api/campaigns/{campaignId}/send", null));

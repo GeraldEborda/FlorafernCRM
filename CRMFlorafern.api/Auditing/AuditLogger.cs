@@ -31,13 +31,16 @@ public class AuditLogger
 
     /// <summary>
     /// Logs an action by the signed-in user. tenantId: the shop it concerns, when that is not the
-    /// user's own shop (the Super Admin changing a shop's plan).
+    /// user's own shop (the Super Admin changing a shop's plan). actingUserId: who did it, for work that
+    /// finishes after the request has ended (sending a campaign's emails).
     /// </summary>
-    public async Task LogAsync(string action, string details, string? entityType = null, int? entityId = null, int? tenantId = null)
+    public async Task LogAsync(string action, string details, string? entityType = null, int? entityId = null, int? tenantId = null,
+        int? actingUserId = null)
     {
-        int? userId = _http.HttpContext?.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) == true && uid is int id
-            ? id
-            : null;
+        int? userId = actingUserId
+            ?? (_http.HttpContext?.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) == true && uid is int id
+                ? id
+                : null);
 
         var user = userId is int u
             ? await _db.Users.AsNoTracking()

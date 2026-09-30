@@ -1,4 +1,5 @@
 using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Email;
 using CRMFlorafern.api.Marketing;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Tenancy;
@@ -16,6 +17,12 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<AuditLogger>();
 
+// Outgoing email over SMTP (campaigns, occasion reminders). Settings: the "Smtp" section - the password
+// from user-secrets or the Smtp__Password environment variable, never from appsettings.json.
+builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.Section));
+builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
+builder.Services.AddSingleton<CampaignEmailDispatcher>();
+
 builder.Services.AddDbContext<CrmDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("CrmDb")));
@@ -28,6 +35,9 @@ using (var scope = app.Services.CreateScope())
     var tenantContext = scope.ServiceProvider.GetRequiredService<ITenantContext>();
 
     await db.Database.MigrateAsync();
+
+    // A campaign that was being emailed when the API stopped is closed, not left "Sending".
+    await CampaignEmailDispatcher.RecoverInterruptedAsync(db);
 
     if (app.Environment.IsDevelopment())
     {

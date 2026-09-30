@@ -1,4 +1,5 @@
-﻿using CRMFlorafern.api.Auditing;
+﻿using CRMFlorafern.api.Email;
+using CRMFlorafern.api.Auditing;
 using CRMFlorafern.api.Messaging;
 using CRMFlorafern.api.Security;
 using CRMFlorafern.api.Time;
@@ -23,11 +24,13 @@ public class OccasionsController : ControllerBase
 {
     private readonly CrmDbContext _db;
     private readonly AuditLogger _audit;
+    private readonly IEmailSender _email;
 
-    public OccasionsController(CrmDbContext db, AuditLogger audit)
+    public OccasionsController(CrmDbContext db, AuditLogger audit, IEmailSender email)
     {
         _db = db;
         _audit = audit;
+        _email = email;
     }
 
     // =============================================================
@@ -110,7 +113,7 @@ public class OccasionsController : ControllerBase
     }
 
     // =============================================================
-    // POST: api/occasions/5/reminder   (record that a reminder was sent)
+    // POST: api/occasions/5/reminder   (record that a reminder was sent; emailed too when possible)
     // =============================================================
 
     [HttpPost("{id:int}/reminder")]
@@ -197,11 +200,35 @@ public class OccasionsController : ControllerBase
 
         await _db.SaveChangesAsync();
 
+        // The customer agreed to marketing (checked above): email it too when they have an address and the
+        // server can send email. The reminder is recorded either way, as before.
+        string emailNote = string.Empty;
+
+        if (_email.IsConfigured && customer.Email.Contains('@'))
+        {
+            string shopName = await ShopName.OfAsync(_db, customer.TenantId);
+
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+
+            var sent = (await _email.SendAsync(new[]
+            {
+                new EmailMessage(customer.Email, name, $"A reminder from {shopName}",
+                    CampaignEmail.Body(message, customer.FirstName, shopName), shopName)
+            }, cancellation: limit.Token))[0];
+
+            emailNote = !sent.Sent ? $"The email to {customer.Email} could not be sent: {sent.Error}"
+                : _email.RedirectAllTo.Length > 0 ? $"Emailed (redirected to {_email.RedirectAllTo}, demo mode)."
+                : $"Emailed to {customer.Email}.";
+        }
+
         await _audit.LogAsync(AuditActions.RemindersSent,
-            $"Sent a {ReminderText.OccasionWord(occasion.OccasionType)} reminder to {name} ({next:MMM d}).",
+            $"Sent a {ReminderText.OccasionWord(occasion.OccasionType)} reminder to {name} ({next:MMM d})." +
+            (emailNote.Length > 0 ? " " + emailNote : string.Empty),
             "Customer", customer.CustomerId);
 
-        return Ok(ReminderHelpers.ToDto(existing));
+        var dto = ReminderHelpers.ToDto(existing);
+        dto.EmailNote = emailNote;
+        return Ok(dto);
     }
 }
 
