@@ -42,6 +42,7 @@ public static class AuditActions
     public const string ShopStatusChanged = "ShopStatusChanged";
     public const string PlanChanged = "PlanChanged";
     public const string SubscriptionCancelled = "SubscriptionCancelled";
+    public const string ReportExported = "ReportExported";
 
     public static readonly string[] All =
     {
@@ -50,7 +51,7 @@ public static class AuditActions
         ProductCreated, ProductUpdated, ProductPriceChanged, BranchCreated, BranchUpdated, BranchStatusChanged,
         CampaignSent, RemindersSent, FeedbackResolved,
         StaffCreated, StaffUpdated, StaffStatusChanged, PasswordReset, OwnerPasswordReset, ProfileUpdated, PasswordChanged,
-        ShopCreated, ShopUpdated, ShopStatusChanged, PlanChanged, SubscriptionCancelled
+        ShopCreated, ShopUpdated, ShopStatusChanged, PlanChanged, SubscriptionCancelled, ReportExported
     };
 
     /// <summary>"SaleCreated" -> "Sale created".</summary>
@@ -93,6 +94,7 @@ public static class AuditActions
         ShopStatusChanged => "Shop (de)activated",
         PlanChanged => "Plan changed",
         SubscriptionCancelled => "Subscription cancelled",
+        ReportExported => "Report exported",
         _ => action
     };
 }

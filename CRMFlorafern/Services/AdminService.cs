@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Threading.Tasks;
@@ -54,6 +56,19 @@ namespace CRMFlorafern.Services
         public Task<ApiResult<PlatformBiDto>> GetPlatformBiAsync() =>
             ApiCall.SendAsync<PlatformBiDto>(
                 () => _http.GetAsync("api/admin/bi"));
+
+        /// <summary>A Platform Report: shops-and-plans, subscription-revenue, expiring-subscriptions, sales-per-shop.</summary>
+        public Task<ApiResult<ReportResultDto>> GetPlatformReportAsync(string key, DateTime from, DateTime to) =>
+            ApiCall.SendAsync<ReportResultDto>(
+                () => _http.GetAsync($"api/admin/reports/{key}?{Period(from, to)}"));
+
+        /// <summary>Tells the API the report was saved as PDF, for the audit log.</summary>
+        public Task<ApiResult<object>> LogPlatformReportExportedAsync(string key, DateTime from, DateTime to) =>
+            ApiCall.SendAsync<object>(
+                () => _http.PostAsync($"api/admin/reports/{key}/exported?{Period(from, to)}", null));
+
+        private static string Period(DateTime from, DateTime to) =>
+            $"from={from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}&to={to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
 
         /// <summary>The signed-in Owner's own plan and history.</summary>
         public Task<ApiResult<ShopSubscriptionDto>> GetMySubscriptionAsync() =>

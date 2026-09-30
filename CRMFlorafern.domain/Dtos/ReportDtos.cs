@@ -49,7 +49,4 @@ public class ReportColumnDto
 {
     public string Header { get; set; } = string.Empty;
     public bool RightAligned { get; set; }
-
-    /// <summary>Money or count column: CSV export writes it as a plain number.</summary>
-    public bool Numeric { get; set; }
 }

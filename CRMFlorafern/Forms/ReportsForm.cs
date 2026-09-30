@@ -1,10 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Printing;
-using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using CRMFlorafern.Components;
@@ -17,7 +14,7 @@ namespace CRMFlorafern
 {
     /// <summary>
     /// Reports (Owner / Manager): pick a category and report type, choose the dates, Generate,
-    /// then look at the summary tiles, chart and table, Export CSV or Print.
+    /// then look at the summary tiles, chart and table, Export PDF or Print.
     /// Create it with:  new ReportsForm(apiClient, sessionContext)
     /// </summary>
     public class ReportsForm : Form
@@ -230,11 +227,11 @@ namespace CRMFlorafern
             FloraTheme.StylePrimary(btnGenerate);
             btnGenerate.Click += async (_, _) => await GenerateAsync();
 
-            btnExport.Text = "Export CSV";
+            btnExport.Text = "Export PDF";
             btnExport.Size = new Size(130, 38);
             btnExport.Location = new Point(192, 106);
             FloraTheme.StyleSecondary(btnExport);
-            btnExport.Click += (_, _) => ExportCsv();
+            btnExport.Click += (_, _) => ExportPdf();
 
             btnPrint.Text = "Print";
             btnPrint.Size = new Size(100, 38);
@@ -482,67 +479,10 @@ namespace CRMFlorafern
                 lineChart.Visible = false;
             }
 
-            FillGrid(r);
+            ReportPrinter.FillGrid(grid, r);
 
             lblDataTitle.Text = $"Detailed Data   {FloraTheme.Bullet}   {r.Title}  ({r.Rows.Count} row{(r.Rows.Count == 1 ? "" : "s")})";
             lblNote.Text = r.Note;
-        }
-
-        private static float[] ColumnWeights(ReportResultDto r)
-        {
-            var weights = new float[r.Columns.Count];
-
-            for (int j = 0; j < weights.Length; j++)
-            {
-                int longest = r.Columns[j].Header.Length;
-
-                foreach (var row in r.Rows.Take(200))
-                {
-                    if (j < row.Count)
-                        longest = Math.Max(longest, row[j].Length);
-                }
-
-                weights[j] = Math.Max(10, Math.Min(60, longest));
-            }
-
-            return weights;
-        }
-
-        private void FillGrid(ReportResultDto r)
-        {
-            grid.SuspendLayout();
-            grid.Columns.Clear();
-            grid.Rows.Clear();
-
-            var weights = ColumnWeights(r);
-
-            for (int j = 0; j < r.Columns.Count; j++)
-            {
-                var col = new DataGridViewTextBoxColumn
-                {
-                    Name = "c" + j,
-                    HeaderText = r.Columns[j].Header.ToUpperInvariant(),
-                    FillWeight = weights[j],
-                    MinimumWidth = 70,
-                    AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-                    SortMode = DataGridViewColumnSortMode.NotSortable
-                };
-
-                var align = r.Columns[j].RightAligned
-                    ? DataGridViewContentAlignment.MiddleRight
-                    : DataGridViewContentAlignment.MiddleLeft;
-
-                col.DefaultCellStyle.Alignment = align;
-                col.HeaderCell.Style.Alignment = align;
-
-                grid.Columns.Add(col);
-            }
-
-            foreach (var row in r.Rows)
-                grid.Rows.Add(row.Cast<object>().ToArray());
-
-            grid.ClearSelection();
-            grid.ResumeLayout();
         }
 
         private void Grid_CellFormatting(object? sender, DataGridViewCellFormattingEventArgs e)
@@ -570,215 +510,29 @@ namespace CRMFlorafern
         }
 
         // =========================================================
-        // EXPORT CSV
+        // EXPORT PDF + PRINT (same pages: ReportPrinter)
         // =========================================================
 
-        private static string Csv(string value)
-        {
-            if (value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0)
-                return "\"" + value.Replace("\"", "\"\"") + "\"";
-
-            return value;
-        }
-
-        private static string PlainNumber(string value) =>
-            value.Replace(FloraTheme.Peso, string.Empty).Replace(",", string.Empty).Trim();
-
-        private void ExportCsv()
-        {
-            if (_result == null)
-            {
-                MessageBox.Show(this, "Generate a report first.", "Export CSV",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            var r = _result;
-
-            string safe = new string(r.Title.Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
-
-            using var dialog = new SaveFileDialog
-            {
-                Title = "Export report",
-                Filter = "CSV file (*.csv)|*.csv",
-                FileName = $"{safe}_{dtpFrom.Value:yyyyMMdd}_{dtpTo.Value:yyyyMMdd}.csv"
-            };
-
-            if (dialog.ShowDialog(this) != DialogResult.OK)
-                return;
-
-            try
-            {
-                var sb = new StringBuilder();
-
-                sb.AppendLine(Csv(Brand + " - " + r.Title));
-                sb.AppendLine(Csv(r.Subtitle));
-                sb.AppendLine(string.Join(",", r.Stats.Select(s => Csv($"{s.Label}: {s.Value}"))));
-                sb.AppendLine();
-
-                sb.AppendLine(string.Join(",", r.Columns.Select(c => Csv(c.Header))));
-
-                foreach (var row in r.Rows)
-                {
-                    var cells = row.Select((cell, j) =>
-                        Csv(j < r.Columns.Count && r.Columns[j].Numeric ? PlainNumber(cell) : cell));
-
-                    sb.AppendLine(string.Join(",", cells));
-                }
-
-                // UTF-8 with BOM so Excel shows the peso sign and accents correctly.
-                File.WriteAllText(dialog.FileName, sb.ToString(), new UTF8Encoding(true));
-
-                MessageBox.Show(this, "The report was saved.", "Export CSV",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (IOException ex)
-            {
-                MessageBox.Show(this,
-                    "The file could not be saved. If it is open in Excel, close it and try again.\n\n" + ex.Message,
-                    "Export CSV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                MessageBox.Show(this,
-                    "You do not have permission to save in that folder. Please choose another folder.",
-                    "Export CSV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-
-        // =========================================================
-        // PRINT
-        // =========================================================
-
-        /// <summary>Report header for print and CSV: "Bloom Corner · Florafern CRM" (just the CRM without a shop).</summary>
+        /// <summary>Report header: "Bloom Corner · Florafern CRM" (just the CRM without a shop).</summary>
         private string Brand =>
             string.IsNullOrWhiteSpace(_session.TenantName) ? "Florafern CRM" : $"{_session.TenantName} · Florafern CRM";
 
-        private void PrintReport()
+        private ReportPrinter? CreatePrinter(string caption)
         {
             if (_result == null)
             {
-                MessageBox.Show(this, "Generate a report first.", "Print",
+                MessageBox.Show(this, "Generate a report first.", caption,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
+                return null;
             }
 
-            var report = _result;
-            int rowIndex = 0;
-            bool firstPage = true;
-
-            var document = new PrintDocument { DocumentName = report.Title };
-            document.DefaultPageSettings.Landscape = report.Columns.Count > 5;
-
-            document.BeginPrint += (_, _) =>
-            {
-                rowIndex = 0;
-                firstPage = true;
-            };
-
-            document.PrintPage += (_, e) =>
-            {
-                var g = e.Graphics;
-                if (g == null)
-                    return;
-
-                var margin = e.MarginBounds;
-                float y = margin.Top;
-
-                using var titleFont = new Font("Georgia", 16F, FontStyle.Bold);
-                using var bold = new Font("Segoe UI", 9F, FontStyle.Bold);
-                using var normal = new Font("Segoe UI", 9F);
-                using var small = new Font("Segoe UI", 8F);
-
-                using var leftFormat = new StringFormat
-                {
-                    Trimming = StringTrimming.EllipsisCharacter,
-                    FormatFlags = StringFormatFlags.NoWrap,
-                    LineAlignment = StringAlignment.Center
-                };
-
-                using var rightFormat = new StringFormat
-                {
-                    Alignment = StringAlignment.Far,
-                    Trimming = StringTrimming.EllipsisCharacter,
-                    FormatFlags = StringFormatFlags.NoWrap,
-                    LineAlignment = StringAlignment.Center
-                };
-
-                if (firstPage)
-                {
-                    g.DrawString(Brand, small, Brushes.Gray, margin.Left, y);
-                    y += 18;
-                    g.DrawString(report.Title, titleFont, Brushes.Black, margin.Left, y);
-                    y += 32;
-                    g.DrawString(report.Subtitle, normal, Brushes.Gray, margin.Left, y);
-                    y += 22;
-                    g.DrawString(
-                        string.Join("      ", report.Stats.Select(s => $"{s.Label}: {s.Value}")),
-                        small, Brushes.Black, margin.Left, y);
-                    y += 28;
-                    firstPage = false;
-                }
-
-                var weights = ColumnWeights(report);
-                float sum = weights.Sum();
-                var widths = weights.Select(w => margin.Width * w / sum).ToArray();
-
-                const float rowHeight = 20f;
-
-                void DrawRow(IList<string> cells, Font font, bool isHeader)
-                {
-                    float x = margin.Left;
-
-                    for (int j = 0; j < widths.Length; j++)
-                    {
-                        string text = j < cells.Count ? cells[j] : string.Empty;
-
-                        g.DrawString(
-                            isHeader ? text.ToUpperInvariant() : text,
-                            font,
-                            Brushes.Black,
-                            new RectangleF(x + 2, y, widths[j] - 6, rowHeight),
-                            report.Columns[j].RightAligned ? rightFormat : leftFormat);
-
-                        x += widths[j];
-                    }
-
-                    y += rowHeight;
-
-                    if (isHeader)
-                    {
-                        g.DrawLine(Pens.Black, margin.Left, y, margin.Right, y);
-                        y += 2;
-                    }
-                    else
-                    {
-                        g.DrawLine(Pens.LightGray, margin.Left, y, margin.Right, y);
-                    }
-                }
-
-                DrawRow(report.Columns.Select(c => c.Header).ToList(), bold, true);
-
-                while (rowIndex < report.Rows.Count && y + rowHeight <= margin.Bottom - 20)
-                {
-                    DrawRow(report.Rows[rowIndex], normal, false);
-                    rowIndex++;
-                }
-
-                if (rowIndex >= report.Rows.Count && !string.IsNullOrWhiteSpace(report.Note))
-                    g.DrawString(report.Note, small, Brushes.Gray, margin.Left, y + 8);
-
-                e.HasMorePages = rowIndex < report.Rows.Count;
-            };
-
-            using var preview = new PrintPreviewDialog
-            {
-                Document = document,
-                Width = 1000,
-                Height = 760
-            };
-
-            preview.ShowDialog(this);
+            return new ReportPrinter(_result, Brand, $"{_session.FullName} ({_session.Role})");
         }
+
+        private void ExportPdf() =>
+            CreatePrinter("Export PDF")?.ExportPdf(this,
+                ReportPrinter.FileName(_result!.Title, $"{dtpFrom.Value:yyyyMMdd}_{dtpTo.Value:yyyyMMdd}"));
+
+        private void PrintReport() => CreatePrinter("Print")?.Preview(this);
     }
 }

@@ -251,8 +251,8 @@ public class ReportsController : ControllerBase
             Columns = new List<ReportColumnDto>
             {
                 Col("Customer"), Col("Contact"), Col("Joined"),
-                Col("Purchases", true, true), Col("Total Spent", true, true),
-                Col("Points", true, true), Col("Balance", true, true)
+                Col("Purchases", true), Col("Total Spent", true),
+                Col("Points", true), Col("Balance", true)
             },
             Rows = joined.Select(x =>
             {
@@ -302,9 +302,9 @@ public class ReportsController : ControllerBase
                 .ToList(),
             Columns = new List<ReportColumnDto>
             {
-                Col("Rank", true, true), Col("Customer"),
-                Col("Purchases", true, true), Col("Total Spent", true, true),
-                Col("Average Order", true, true), Col("Last Purchase")
+                Col("Rank", true), Col("Customer"),
+                Col("Purchases", true), Col("Total Spent", true),
+                Col("Average Order", true), Col("Last Purchase")
             },
             Rows = rows.Select((x, i) => new List<string>
             {
@@ -365,8 +365,8 @@ public class ReportsController : ControllerBase
             ChartPoints = chart,
             Columns = new List<ReportColumnDto>
             {
-                Col("Date"), Col("Transactions", true, true), Col("Sales", true, true),
-                Col("Collected", true, true), Col("Outstanding", true, true)
+                Col("Date"), Col("Transactions", true), Col("Sales", true),
+                Col("Collected", true), Col("Outstanding", true)
             },
             Rows = byDay.Select(g => new List<string>
             {
@@ -421,7 +421,7 @@ public class ReportsController : ControllerBase
             ChartPoints = rows.Take(8).Select(r => new ReportPointDto { Label = r.Name, Value = r.Revenue }).ToList(),
             Columns = new List<ReportColumnDto>
             {
-                Col("Product"), Col("Quantity Sold", true, true), Col("Gross sales (before discounts)", true, true), Col("Share", true)
+                Col("Product"), Col("Quantity Sold", true), Col("Gross sales (before discounts)", true), Col("Share", true)
             },
             Rows = rows.Select(r => new List<string>
             {
@@ -457,7 +457,7 @@ public class ReportsController : ControllerBase
             ChartPoints = rows.Select(r => new ReportPointDto { Label = r.Method, Value = r.Amount }).ToList(),
             Columns = new List<ReportColumnDto>
             {
-                Col("Payment Method"), Col("Transactions", true, true), Col("Amount", true, true), Col("Share", true)
+                Col("Payment Method"), Col("Transactions", true), Col("Amount", true), Col("Share", true)
             },
             Rows = rows.Select(r => new List<string>
             {
@@ -508,8 +508,8 @@ public class ReportsController : ControllerBase
             ChartPoints = chart,
             Columns = new List<ReportColumnDto>
             {
-                Col("Customer"), Col("Points Earned", true, true),
-                Col("Points Redeemed", true, true), Col("Current Balance", true, true)
+                Col("Customer"), Col("Points Earned", true),
+                Col("Points Redeemed", true), Col("Current Balance", true)
             },
             Rows = rows.Select(r => new List<string>
             {
@@ -551,8 +551,8 @@ public class ReportsController : ControllerBase
                 .ToList(),
             Columns = new List<ReportColumnDto>
             {
-                Col("Customer"), Col("Contact"), Col("Outstanding", true, true),
-                Col("Oldest Unpaid Sale"), Col("Days Owed", true, true), Col("Status")
+                Col("Customer"), Col("Contact"), Col("Outstanding", true),
+                Col("Oldest Unpaid Sale"), Col("Days Owed", true), Col("Status")
             },
             Rows = owing.Select(x =>
             {
@@ -621,8 +621,8 @@ public class ReportsController : ControllerBase
     // helpers
     // =============================================================
 
-    private static ReportColumnDto Col(string header, bool right = false, bool numeric = false) =>
-        new() { Header = header, RightAligned = right, Numeric = numeric };
+    private static ReportColumnDto Col(string header, bool right = false) =>
+        new() { Header = header, RightAligned = right };
 
     private static DateTime ToLocal(DateTime utc) => ShopClock.ToLocal(utc);
 

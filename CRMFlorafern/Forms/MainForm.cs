@@ -45,6 +45,7 @@ namespace CRMFlorafern.Forms
         private const string SecMain = "MAIN";
         private const string SecMarketing = "MARKETING";
         private const string SecAdmin = "ADMIN";
+        private const string SecAccount = "ACCOUNT";   // Florists: they have no ADMIN section
 
         private static readonly (string? Section, string Label, IconKind Icon)[] SuperAdminItems =
         {
@@ -52,6 +53,7 @@ namespace CRMFlorafern.Forms
             (null, "Shops", IconKind.Store),
             (null, "Subscriptions", IconKind.Card),
             (null, "Platform BI", IconKind.Trend),
+            (null, "Platform Reports", IconKind.Chart),
             (null, "Audit Logs", IconKind.Clipboard),
             (null, "Terms & Conditions", IconKind.File),
             (null, "Settings", IconKind.Gear)
@@ -109,8 +111,8 @@ namespace CRMFlorafern.Forms
             (SecMarketing, "Loyalty & Rewards", IconKind.Star),
             (SecMarketing, "Credit & Balances", IconKind.Card),
             (SecMarketing, "Notifications", IconKind.Bell),
-            (SecMarketing, "Terms & Conditions", IconKind.File),
-            (SecMarketing, "Settings", IconKind.Gear)
+            (SecAccount, "Terms & Conditions", IconKind.File),
+            (SecAccount, "Settings", IconKind.Gear)
         };
 
         // =========================================================
@@ -699,6 +701,10 @@ namespace CRMFlorafern.Forms
 
                     case "Platform BI":
                         module = new PlatformBiForm(_api);
+                        break;
+
+                    case "Platform Reports":
+                        module = new PlatformReportsForm(_api, _session);
                         break;
 
                     case "Dashboard":
