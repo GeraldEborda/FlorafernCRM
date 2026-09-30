@@ -196,9 +196,17 @@ namespace CRMFlorafern
             LayoutCards();
         }
 
-        /// <summary>Clicking the tile opens the module it summarizes (MainForm does nothing if the role has no such item).</summary>
-        private void MakeTileClickable(StatCard tile, string moduleLabel) =>
+        /// <summary>
+        /// Clicking the tile opens the module it summarizes (MainForm does nothing if the role has no such item).
+        /// A module the shop's plan does not include is not in the sidebar, so its tile is not a link either.
+        /// </summary>
+        private void MakeTileClickable(StatCard tile, string moduleLabel)
+        {
+            if (_session.IsModuleLocked(moduleLabel))
+                return;
+
             PageKit.MakeClickable(tile, $"Open {moduleLabel}", () => NavigateToModule?.Invoke(moduleLabel));
+        }
 
         private static void AddHeader(CardPanel card, string title, string subtitle)
         {

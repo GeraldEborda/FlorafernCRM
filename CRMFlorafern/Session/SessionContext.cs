@@ -71,7 +71,10 @@ public class SessionContext
         _ => null
     };
 
-    /// <summary>True when the module is part of a shop plan this shop does not have.</summary>
+    /// <summary>
+    /// True when the module is part of a shop plan this shop does not have. MainForm leaves these
+    /// modules out of the sidebar.
+    /// </summary>
     public bool IsModuleLocked(string moduleLabel) =>
         !IsSuperAdmin && FeatureForModule(moduleLabel) is Feature f && !Has(f);
 

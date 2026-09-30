@@ -24,15 +24,6 @@ namespace CRMFlorafern.Components
             set { _active = value; Invalidate(); }
         }
 
-        private bool _locked;
-
-        /// <summary>Not included in the shop's plan: drawn muted with a small lock. It can still be clicked.</summary>
-        public bool Locked
-        {
-            get => _locked;
-            set { _locked = value; Invalidate(); }
-        }
-
         public NavButton(string label, IconKind icon)
         {
             SetStyle(
@@ -69,9 +60,7 @@ namespace CRMFlorafern.Components
                 g.FillPath(brush, path);
             }
 
-            Color color = _active ? FloraTheme.Primary
-                : _locked ? FloraTheme.TextMuted
-                : Color.FromArgb(75, 75, 92);
+            Color color = _active ? FloraTheme.Primary : Color.FromArgb(75, 75, 92);
 
             IconPainter.Draw(
                 g,
@@ -93,11 +82,7 @@ namespace CRMFlorafern.Components
                 TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine);
 
-            if (_locked)
-            {
-                IconPainter.Draw(g, IconKind.Lock, new RectangleF(Width - 22, (Height - 13) / 2f, 13, 13), color, 1.6f);
-            }
-            else if (_active)
+            if (_active)
             {
                 using var dot = new SolidBrush(FloraTheme.Primary);
                 g.FillEllipse(dot, Width - 18, Height / 2 - 3, 6, 6);

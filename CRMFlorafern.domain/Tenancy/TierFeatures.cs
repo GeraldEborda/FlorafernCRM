@@ -7,7 +7,7 @@ namespace CRMFlorafern.domain.Tenancy;
 
 /// <summary>
 /// The single source of truth for which features each subscription tier includes.
-/// Shared by the API (to block requests) and the WinForms app (to lock menu items).
+/// Shared by the API (to block requests) and the WinForms app (to hide menu items).
 ///
 ///   Micro       Main Transaction, Data Collection
 ///   Small       + Business Intelligence, Actions

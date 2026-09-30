@@ -171,8 +171,9 @@ namespace CRMFlorafern.Forms
         }
 
         /// <summary>
-        /// Reloads the shop's plan and features (api/auth/me). When they changed, the sidebar locks, the plan
-        /// badge and the open screen follow at once - no need to sign out and in again.
+        /// Reloads the shop's plan and features (api/auth/me). When they changed, the sidebar is rebuilt (new
+        /// modules appear, removed ones disappear) and the plan badge follows at once - no need to sign out
+        /// and in again. An open screen that is no longer in the plan is replaced by the Dashboard.
         /// </summary>
         private async Task RefreshPlanAsync()
         {
@@ -194,13 +195,10 @@ namespace CRMFlorafern.Forms
                 if (tier == _session.Tier && features.SetEquals(_session.Features))
                     return;
 
-                bool activeWasLocked = activeButton != null && _session.IsModuleLocked(activeButton.Text);
+                string? openLabel = activeButton?.Text;
 
                 _session.Tier = tier;
                 _session.Features = features;
-
-                foreach (var button in flpMenu.Controls.OfType<NavButton>())
-                    button.Locked = _session.IsModuleLocked(button.Text);
 
                 if (_tierPill != null && tier is SubscriptionTier newTier)
                 {
@@ -208,9 +206,35 @@ namespace CRMFlorafern.Forms
                     _tierPill.SetPill(newTier.ToString(), fill, fore);
                 }
 
-                // The open screen was a "not in your plan" page (or has just become one): show it again.
-                if (activeButton != null && activeWasLocked != _session.IsModuleLocked(activeButton.Text))
-                    LoadModule(activeButton.Text);
+                BuildMenu();
+
+                // The open screen is still in the plan: it stays as it is, just highlighted again.
+                if (openLabel != null && FindMenuButton(openLabel) is NavButton same)
+                {
+                    SetActiveButton(same);
+                    return;
+                }
+
+                // Otherwise back to the Dashboard. Close the screen's dialogs first (Edit Branch, New Campaign...)
+                // so none is left open over a screen that is gone.
+                foreach (Form form in Application.OpenForms.Cast<Form>().Where(f => f != this && f.TopLevel).ToList())
+                    form.Close();
+
+                if (flpMenu.Controls.OfType<NavButton>().FirstOrDefault() is NavButton first)
+                {
+                    SetActiveButton(first);
+                    LoadModule(first.Text);
+                }
+
+                if (openLabel != null)
+                {
+                    MessageBox.Show(
+                        this,
+                        $"{openLabel} is no longer part of your shop's plan, so you are back on the Dashboard.",
+                        "Plan changed",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
             }
             finally
             {
@@ -489,45 +513,56 @@ namespace CRMFlorafern.Forms
 
         private void MainForm_Load(object? sender, EventArgs e)
         {
-            var items = GetMenuFor(_session.Role);
+            BuildMenu();
 
-            NavButton? first = null;
-            string firstLabel = string.Empty;
+            if (flpMenu.Controls.OfType<NavButton>().FirstOrDefault() is NavButton first)
+            {
+                SetActiveButton(first);
+                LoadModule(first.Text);
+            }
+
+            if (_session.CanChooseBranch)
+                _ = LoadBranchPickerAsync();
+        }
+
+        /// <summary>
+        /// Fills the sidebar with the role's menu, leaving out the modules the shop's plan does not include.
+        /// A section caption is only added together with its first visible item, so a section with nothing
+        /// left in it does not show at all. Called again when the plan changes; no item is active afterwards.
+        /// </summary>
+        private void BuildMenu()
+        {
             string? lastSection = null;
 
             flpMenu.SuspendLayout();
-            flpMenu.Controls.Clear();
 
-            foreach (var (section, label, icon) in items)
+            // Dispose the old items (copy the list first: Dispose removes them from Controls).
+            foreach (Control control in flpMenu.Controls.Cast<Control>().ToList())
+                control.Dispose();
+
+            flpMenu.Controls.Clear();
+            activeButton = null;
+
+            foreach (var (section, label, icon) in GetMenuFor(_session.Role))
             {
+                if (_session.IsModuleLocked(label))
+                    continue;
+
                 if (section != null && section != lastSection)
                 {
                     flpMenu.Controls.Add(CreateSectionLabel(section));
                     lastSection = section;
                 }
 
-                NavButton button = CreateMenuButton(label, icon);
-                flpMenu.Controls.Add(button);
-
-                if (first == null)
-                {
-                    first = button;
-                    firstLabel = label;
-                }
+                flpMenu.Controls.Add(CreateMenuButton(label, icon));
             }
 
             FitSidebarToLabels();
             flpMenu.ResumeLayout();
-
-            if (first != null)
-            {
-                SetActiveButton(first);
-                LoadModule(firstLabel);
-            }
-
-            if (_session.CanChooseBranch)
-                _ = LoadBranchPickerAsync();
         }
+
+        private NavButton? FindMenuButton(string label) =>
+            flpMenu.Controls.OfType<NavButton>().FirstOrDefault(b => b.Text == label);
 
         private static (string? Section, string Label, IconKind Icon)[] GetMenuFor(string role)
         {
@@ -548,7 +583,7 @@ namespace CRMFlorafern.Forms
         /// </summary>
         private void FitSidebarToLabels()
         {
-            const int iconArea = 44, lockOrDotArea = 22, breathingRoom = 8;
+            const int iconArea = 44, dotArea = 22, breathingRoom = 8;
 
             var buttons = flpMenu.Controls.OfType<NavButton>().ToList();
             if (buttons.Count == 0)
@@ -557,7 +592,7 @@ namespace CRMFlorafern.Forms
             int longest = buttons.Max(b => TextRenderer.MeasureText(b.Text, FloraTheme.CachedBold(9.5F), Size.Empty,
                 TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width);
 
-            int buttonWidth = Math.Max(190, longest + iconArea + lockOrDotArea + breathingRoom);
+            int buttonWidth = Math.Max(190, longest + iconArea + dotArea + breathingRoom);
 
             foreach (Control c in flpMenu.Controls)
                 c.Width = buttonWidth;   // menu items and section captions
@@ -586,10 +621,7 @@ namespace CRMFlorafern.Forms
             var btn = new NavButton(label, icon)
             {
                 Size = new Size(190, 36),
-                Margin = new Padding(0, 1, 0, 1),
-
-                // Shown with a lock when the shop's plan does not include it; clicking explains the upgrade.
-                Locked = _session.IsModuleLocked(label)
+                Margin = new Padding(0, 1, 0, 1)
             };
 
             btn.Click += (_, _) =>
@@ -611,25 +643,21 @@ namespace CRMFlorafern.Forms
         }
 
         /// <summary>
-        /// Switches to the sidebar item with this exact label (used when a Dashboard/BI tile
-        /// asks to jump to another module). Does nothing if this role's menu has no such item.
-        /// </summary>
-        /// <summary>
         /// For links inside a module (dashboard tiles, BI cards): switch modules after the click has finished.
         /// Switching disposes the current module, which must not happen while its own click handler is running.
         /// </summary>
         private void OpenModuleLater(string label) => BeginInvoke(() => SelectMenuItem(label));
 
+        /// <summary>
+        /// Switches to the sidebar item with this exact label. Does nothing if the sidebar has no such item
+        /// (not in this role's menu, or not in the shop's plan).
+        /// </summary>
         private void SelectMenuItem(string label)
         {
-            foreach (Control control in flpMenu.Controls)
+            if (FindMenuButton(label) is NavButton button)
             {
-                if (control is NavButton button && button.Text == label)
-                {
-                    SetActiveButton(button);
-                    LoadModule(label);
-                    return;
-                }
+                SetActiveButton(button);
+                LoadModule(label);
             }
         }
 
@@ -653,11 +681,6 @@ namespace CRMFlorafern.Forms
 
                 switch (label)
                 {
-                    // Not in the shop's plan: explain instead of opening a screen the API would refuse.
-                    case var _ when _session.IsModuleLocked(label):
-                        module = CreateLockedForm(label);
-                        break;
-
                     case "Platform Dashboard":
                         {
                             var platform = new PlatformDashboardForm(_api);
@@ -804,17 +827,7 @@ namespace CRMFlorafern.Forms
             }
         }
 
-        /// <summary>Shown instead of a module the shop's plan does not include.</summary>
-        private Form CreateLockedForm(string label)
-        {
-            var feature = SessionContext.FeatureForModule(label)!.Value;
-
-            return CreatePlaceholderForm(label,
-                $"{label} is not included in your plan\r\n\r\n" +
-                PlanGate.UpgradeMessage(_session, feature, label).Replace("\n", "\r\n"));
-        }
-
-        private Form CreatePlaceholderForm(string title, string? message = null)
+        private Form CreatePlaceholderForm(string title)
         {
             var form = new Form
             {
@@ -858,7 +871,7 @@ namespace CRMFlorafern.Forms
 
             card.Controls.Add(new Label
             {
-                Text = message ??
+                Text =
                     $"{title}\r\n\r\n" +
                     "This module is part of the Florafern CRM workflow.\r\n" +
                     "The interface and functionality will be implemented next.",
