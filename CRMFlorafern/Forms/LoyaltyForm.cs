@@ -43,7 +43,8 @@ namespace CRMFlorafern
         private readonly CardPanel[] _tiles = new CardPanel[4];
         private readonly Label[] _tileValues = new Label[4];
         private readonly CardPanel cardProfiles = new();
-        private readonly Panel pnlProfiles = new();
+        private readonly ScrollListPanel pnlProfiles = new();
+        private readonly List<(ListRow Row, Label Caption)> _profileRows = new();
 
         // rewards tab
         private readonly Panel pageRewards = new();
@@ -253,10 +254,15 @@ namespace CRMFlorafern
 
             pnlProfiles.Dock = DockStyle.None;
             pnlProfiles.BackColor = Color.White;
+            // Layout (not Resize): it runs before the panel sizes its scrollbars, so shrinking the window never
+            // leaves a horizontal scrollbar from rows that were still at the old width.
+            pnlProfiles.Layout += (_, _) => LayoutProfiles();
             cardProfiles.Controls.Add(pnlProfiles);
             pageDashboard.Controls.Add(cardProfiles);
 
-            pageDashboard.Resize += (_, _) => LayoutDashboard();
+            // Layout (not Resize), like pnlProfiles: sizing the tiles and card before the page sizes its scrollbars
+            // keeps a shrink (e.g. restoring from maximized) from leaving stale page scrollbars.
+            pageDashboard.Layout += (_, _) => LayoutDashboard();
         }
 
         private void LayoutDashboard()
@@ -509,8 +515,8 @@ namespace CRMFlorafern
                 c.Dispose();
             }
 
-            int y = 0;
-            int width = Math.Max(300, pnlProfiles.Width);
+            _profileRows.Clear();
+            pnlProfiles.ScrollToTop();
 
             if (profiles.Count == 0)
             {
@@ -539,25 +545,42 @@ namespace CRMFlorafern
                     Progress = (float)(p.ProgressPercent / 100.0)
                 };
 
-                pnlProfiles.Controls.Add(row);
-                row.SetBounds(0, y, width, RowHeight);
-
                 var caption = new Label
                 {
                     Text = p.ProgressLabel,
                     Font = FloraTheme.Regular(7.5F),
                     ForeColor = p.MaxTier ? FloraTheme.Success : FloraTheme.TextMuted,
                     AutoSize = true,
-                    UseMnemonic = false,
-                    Location = new Point(width - 170, y + RowHeight - 14)
+                    UseMnemonic = false
                 };
+
+                pnlProfiles.Controls.Add(row);
                 pnlProfiles.Controls.Add(caption);
                 caption.BringToFront();
-
-                y += RowHeight + 2;
+                _profileRows.Add((row, caption));
             }
 
+            LayoutProfiles();
             pnlProfiles.ResumeLayout();
+        }
+
+        /// <summary>
+        /// Places the profile rows at the list's content width (clear of the vertical scrollbar),
+        /// keeping the current scroll position. Runs after a fill and on every layout of the list (e.g. resize).
+        /// </summary>
+        private void LayoutProfiles()
+        {
+            int width = Math.Max(300, pnlProfiles.ContentWidth);
+            int top = pnlProfiles.ContentTop;
+
+            for (int i = 0; i < _profileRows.Count; i++)
+            {
+                var (row, caption) = _profileRows[i];
+                int y = top + i * (RowHeight + 2);
+
+                row.SetBounds(0, y, width, RowHeight);
+                caption.Location = new Point(Math.Min(width - 170, width - caption.PreferredWidth), y + RowHeight - 14);
+            }
         }
 
         private static string Initials(string name)
