@@ -25,10 +25,10 @@ public class DashboardController : ControllerBase
     /// </summary>
     public const int UpcomingOccasionDays = 90;
 
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
     private readonly ITenantContext _tenant;
 
-    public DashboardController(CrmDbContext db, ITenantContext tenant)
+    public DashboardController(TenantDbContext db, ITenantContext tenant)
     {
         _db = db;
         _tenant = tenant;

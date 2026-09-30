@@ -40,16 +40,18 @@ public class CampaignsController : ControllerBase
         (CustomerSegments.Lost, "Lost", CustomerSegments.DescriptionOf(CustomerSegments.Lost) + ".")
     };
 
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
+    private readonly MasterDbContext _master;   // accounts and the shop's name (master database)
     private readonly AuditLogger _audit;
     private readonly ITenantContext _tenant;
     private readonly IEmailSender _email;
     private readonly CampaignEmailDispatcher _dispatcher;
 
-    public CampaignsController(CrmDbContext db, AuditLogger audit, ITenantContext tenant, IEmailSender email,
+    public CampaignsController(TenantDbContext db, MasterDbContext master, AuditLogger audit, ITenantContext tenant, IEmailSender email,
         CampaignEmailDispatcher dispatcher)
     {
         _db = db;
+        _master = master;
         _audit = audit;
         _tenant = tenant;
         _email = email;
@@ -138,7 +140,7 @@ public class CampaignsController : ControllerBase
         if (campaign == null)
             return NotFound(new { message = "Campaign not found." });
 
-        string shopName = await ShopName.OfAsync(_db, campaign.TenantId);
+        string shopName = await ShopName.OfAsync(_master, campaign.TenantId);
 
         if (campaign.Status == CampaignStatus.Draft)
         {
@@ -407,7 +409,7 @@ public class CampaignsController : ControllerBase
     {
         var wanted = ids.Where(i => i.HasValue).Select(i => i!.Value).Distinct().ToList();
 
-        return await _db.Users
+        return await _master.Users
             .AsNoTracking()
             .Where(u => wanted.Contains(u.UserId))
             .ToDictionaryAsync(u => u.UserId, u => (u.FirstName + " " + u.LastName).Trim());

@@ -29,13 +29,13 @@ public class ReportsController : ControllerBase
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
     private readonly ITenantContext _tenant;
 
     // Set per request in Get: the branch whose sales the report covers (null = all branches).
     private int? _branchId;
 
-    public ReportsController(CrmDbContext db, ITenantContext tenant)
+    public ReportsController(TenantDbContext db, ITenantContext tenant)
     {
         _db = db;
         _tenant = tenant;

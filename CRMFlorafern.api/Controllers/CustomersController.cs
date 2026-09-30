@@ -24,10 +24,10 @@ namespace CRMFlorafern.api.Controllers
         private static readonly string[] OccasionTypes =
             { "Birthday", "Anniversary", "Other" };
 
-        private readonly CrmDbContext _context;
+        private readonly TenantDbContext _context;
         private readonly AuditLogger _audit;
 
-        public CustomersController(CrmDbContext context, AuditLogger audit)
+        public CustomersController(TenantDbContext context, AuditLogger audit)
         {
             _context = context;
             _audit = audit;

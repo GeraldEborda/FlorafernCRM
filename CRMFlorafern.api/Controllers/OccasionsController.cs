@@ -22,13 +22,15 @@ namespace CRMFlorafern.api.Controllers;
 [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
 public class OccasionsController : ControllerBase
 {
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
+    private readonly MasterDbContext _master;   // accounts and the shop's name (master database)
     private readonly AuditLogger _audit;
     private readonly IEmailSender _email;
 
-    public OccasionsController(CrmDbContext db, AuditLogger audit, IEmailSender email)
+    public OccasionsController(TenantDbContext db, MasterDbContext master, AuditLogger audit, IEmailSender email)
     {
         _db = db;
+        _master = master;
         _audit = audit;
         _email = email;
     }
@@ -163,7 +165,7 @@ public class OccasionsController : ControllerBase
 
         if (message.Length == 0)
             message = ReminderHelpers.DefaultMessage(name, occasion.PersonAssociated, occasion.OccasionType, next,
-                await ShopName.OfAsync(_db, customer.TenantId));
+                await ShopName.OfAsync(_master, customer.TenantId));
 
         if (message.Length > 500)
             return BadRequest(new { message = "The message must be 500 characters or fewer." });
@@ -206,7 +208,7 @@ public class OccasionsController : ControllerBase
 
         if (_email.IsConfigured && customer.Email.Contains('@'))
         {
-            string shopName = await ShopName.OfAsync(_db, customer.TenantId);
+            string shopName = await ShopName.OfAsync(_master, customer.TenantId);
 
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
 
@@ -242,7 +244,7 @@ internal static class ReminderHelpers
     /// Occasions a reminder may be sent for: "Remind" is on, and the customer is active and has agreed
     /// to marketing messages (the reminder text is promotional, like a campaign).
     /// </summary>
-    public static IQueryable<int> RemindableOccasionIds(CrmDbContext db) =>
+    public static IQueryable<int> RemindableOccasionIds(TenantDbContext db) =>
         db.CustomerOccasions
             .Where(o => o.ReminderEnabled &&
                         o.Customer != null && o.Customer.IsActive &&

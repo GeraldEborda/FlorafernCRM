@@ -19,7 +19,7 @@ public static class Concurrency
 {
     public const string ConflictMessage = "This customer was just updated. Please try again.";
 
-    public static async Task<ActionResult<T>> RetryOnceAsync<T>(CrmDbContext db, Func<Task<ActionResult<T>>> action)
+    public static async Task<ActionResult<T>> RetryOnceAsync<T>(TenantDbContext db, Func<Task<ActionResult<T>>> action)
     {
         try
         {
@@ -41,7 +41,7 @@ public static class Concurrency
         }
     }
 
-    public static async Task<IActionResult> RetryOnceAsync(CrmDbContext db, Func<Task<IActionResult>> action)
+    public static async Task<IActionResult> RetryOnceAsync(TenantDbContext db, Func<Task<IActionResult>> action)
     {
         try
         {

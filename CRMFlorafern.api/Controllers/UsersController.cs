@@ -28,12 +28,14 @@ public class UsersController : ControllerBase
 {
     private static readonly UserRole[] StaffRoles = { UserRole.Manager, UserRole.Florist };
 
-    private readonly CrmDbContext _db;
+    private readonly MasterDbContext _master;   // the accounts (master database)
+    private readonly TenantDbContext _db;       // the shop's branches (its own database)
     private readonly ITenantContext _tenant;
     private readonly AuditLogger _audit;
 
-    public UsersController(CrmDbContext db, ITenantContext tenant, AuditLogger audit)
+    public UsersController(MasterDbContext master, TenantDbContext db, ITenantContext tenant, AuditLogger audit)
     {
+        _master = master;
         _db = db;
         _tenant = tenant;
         _audit = audit;
@@ -43,8 +45,15 @@ public class UsersController : ControllerBase
 
     private bool ShopHasBranches => _tenant.Tier is SubscriptionTier t && TierFeatures.Has(t, Feature.Branching);
 
-    /// <summary>Users are not tenant-filtered (sign-in needs them), so always limit to this shop.</summary>
-    private IQueryable<User> ShopUsers() => _db.Users.Where(u => u.TenantId == TenantId);
+    /// <summary>The master database holds every shop's accounts, so always limit to this shop.</summary>
+    private IQueryable<User> ShopUsers() => _master.Users.Where(u => u.TenantId == TenantId);
+
+    /// <summary>
+    /// Branch names by id. Branches are in the shop's own database and accounts in the master, so the
+    /// two are matched here instead of joined. An id that matches no branch shows as "All branches".
+    /// </summary>
+    private Task<Dictionary<int, string>> BranchNamesAsync() =>
+        _db.Branches.AsNoTracking().ToDictionaryAsync(b => b.BranchId, b => b.Name);
 
     // =============================================================
     // GET: api/users
@@ -55,13 +64,14 @@ public class UsersController : ControllerBase
     {
         var users = await ShopUsers()
             .AsNoTracking()
-            .Include(u => u.Branch)
             .OrderBy(u => u.Role)
             .ThenBy(u => u.FirstName)
             .ThenBy(u => u.LastName)
             .ToListAsync();
 
-        return Ok(users.Select(ToDto).ToList());
+        var branchNames = await BranchNamesAsync();
+
+        return Ok(users.Select(u => ToDto(u, branchNames)).ToList());
     }
 
     // =============================================================
@@ -96,7 +106,7 @@ public class UsersController : ControllerBase
             return BadRequest(new { message = "The password must be at least 8 characters." });
 
         // Usernames are unique across all shops, because sign-in does not ask for the shop.
-        if (await _db.Users.AnyAsync(u => u.Username == username))
+        if (await _master.Users.AnyAsync(u => u.Username == username))
             return Conflict(new { message = $"The username \"{username}\" is already taken." });
 
         var (branch, branchError) = await ResolveBranchAsync(request.BranchId);
@@ -120,15 +130,14 @@ public class UsersController : ControllerBase
             IsActive = true
         };
 
-        _db.Users.Add(user);
-        await _db.SaveChangesAsync();
+        _master.Users.Add(user);
+        await _master.SaveChangesAsync();
 
         await _audit.LogAsync(AuditActions.StaffCreated,
             $"Created {role} account \"{user.Username}\" for {user.FullName}{(branch != null ? $" at {branch.Name}" : "")}.",
             "User", user.UserId);
 
-        user.Branch = branch;
-        return CreatedAtAction(nameof(GetStaff), null, ToDto(user));
+        return CreatedAtAction(nameof(GetStaff), null, ToDto(user, await BranchNamesAsync()));
     }
 
     // =============================================================
@@ -139,7 +148,7 @@ public class UsersController : ControllerBase
     [SessionAuth(UserRole.Owner, UserRole.Manager)]
     public async Task<ActionResult<StaffUserDto>> UpdateStaff(int id, [FromBody] UpdateStaffRequest request)
     {
-        var user = await ShopUsers().Include(u => u.Branch).FirstOrDefaultAsync(u => u.UserId == id);
+        var user = await ShopUsers().FirstOrDefaultAsync(u => u.UserId == id);
         if (user == null)
             return NotFound(new { message = "Staff account not found." });
 
@@ -177,9 +186,9 @@ public class UsersController : ControllerBase
                 StaffBranches.Assign(user, branch);
         }
 
-        await _db.SaveChangesAsync();
+        await _master.SaveChangesAsync();
 
-        var dto = ToDto(user);
+        var dto = ToDto(user, await BranchNamesAsync());
         await _audit.LogAsync(AuditActions.StaffUpdated, StaffBranches.AuditDetails(user, dto.BranchName), "User", user.UserId);
 
         return Ok(dto);
@@ -193,7 +202,7 @@ public class UsersController : ControllerBase
     [SessionAuth(UserRole.Owner, UserRole.Manager)]
     public async Task<ActionResult<StaffUserDto>> SetStatus(int id, [FromBody] SetUserStatusRequest request)
     {
-        var user = await ShopUsers().Include(u => u.Branch).FirstOrDefaultAsync(u => u.UserId == id);
+        var user = await ShopUsers().FirstOrDefaultAsync(u => u.UserId == id);
         if (user == null)
             return NotFound(new { message = "Staff account not found." });
 
@@ -208,7 +217,7 @@ public class UsersController : ControllerBase
 
         // Takes effect on the user's next request: SessionAuth rejects inactive accounts.
         user.IsActive = request.IsActive;
-        await _db.SaveChangesAsync();
+        await _master.SaveChangesAsync();
 
         if (!request.IsActive)
             SessionStore.RemoveAllForUser(user.UserId);
@@ -216,7 +225,7 @@ public class UsersController : ControllerBase
         await _audit.LogAsync(AuditActions.StaffStatusChanged,
             $"{(request.IsActive ? "Activated" : "Deactivated")} {user.FullName} ({user.Username}).", "User", user.UserId);
 
-        return Ok(ToDto(user));
+        return Ok(ToDto(user, await BranchNamesAsync()));
     }
 
     // =============================================================
@@ -247,7 +256,7 @@ public class UsersController : ControllerBase
         user.PasswordHash = hash;
         user.PasswordSalt = salt;
 
-        await _db.SaveChangesAsync();
+        await _master.SaveChangesAsync();
 
         // The old password may be known to someone else: end every session signed in with it.
         SessionStore.RemoveAllForUser(user.UserId);
@@ -293,7 +302,7 @@ public class UsersController : ControllerBase
     private async Task<(Branch? Branch, string? Error)> ResolveBranchAsync(int? branchId) =>
         ShopHasBranches ? await StaffBranches.ResolveAsync(_db, branchId) : (null, null);
 
-    private StaffUserDto ToDto(User u) => new()
+    private StaffUserDto ToDto(User u, IReadOnlyDictionary<int, string> branchNames) => new()
     {
         UserId = u.UserId,
         FirstName = u.FirstName,
@@ -305,7 +314,7 @@ public class UsersController : ControllerBase
         Role = u.Role.ToString(),
         IsActive = u.IsActive,
         BranchId = ShopHasBranches ? u.BranchId : null,
-        BranchName = ShopHasBranches && u.Branch != null ? u.Branch.Name : "All branches",
+        BranchName = ShopHasBranches && u.BranchId is int b && branchNames.TryGetValue(b, out var name) ? name : "All branches",
         CreatedAt = u.CreatedAt,
         LastLoginAt = u.LastLoginAt
     };

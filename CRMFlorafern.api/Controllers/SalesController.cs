@@ -22,13 +22,15 @@ namespace CRMFlorafern.api.Controllers
     [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
     public class SalesController : ControllerBase
     {
-        private readonly CrmDbContext _context;
+        private readonly TenantDbContext _context;
+        private readonly MasterDbContext _master;   // accounts, for discount approvals
         private readonly ITenantContext _tenant;
         private readonly AuditLogger _audit;
 
-        public SalesController(CrmDbContext context, ITenantContext tenant, AuditLogger audit)
+        public SalesController(TenantDbContext context, MasterDbContext master, ITenantContext tenant, AuditLogger audit)
         {
             _context = context;
+            _master = master;
             _tenant = tenant;
             _audit = audit;
         }
@@ -508,7 +510,7 @@ namespace CRMFlorafern.api.Controllers
         private async Task<(User? Approver, string? Error)> ResolveDiscountApproverAsync(CreateSaleRequest request, int saleBranchId)
         {
             int userId = HttpContext.Items.TryGetValue(SessionAuthAttribute.UserIdKey, out var uid) && uid is int id ? id : 0;
-            var current = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId);
+            var current = await _master.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId);
 
             if (current is { Role: UserRole.Owner or UserRole.Manager })
                 return (current, null);
@@ -524,8 +526,8 @@ namespace CRMFlorafern.api.Controllers
             if (LoginThrottle.IsLocked(username, out var wait))
                 return (null, LoginThrottle.LockedMessage(wait));
 
-            // Users are not tenant-filtered, so limit to this shop explicitly.
-            var approver = await _context.Users.AsNoTracking()
+            // The master database holds every shop's accounts, so limit to this shop explicitly.
+            var approver = await _master.Users.AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Username == username && u.TenantId == _tenant.TenantId);
 
             bool passwordOk = approver != null &&

@@ -87,7 +87,7 @@ public partial class AdminController
     private async Task<ReportResultDto> ShopsAndPlansAsync()
     {
         var tenants = await _db.Tenants.AsNoTracking().OrderBy(t => t.Name).ToListAsync();
-        var branches = await CountPerTenantAsync(_db.Branches.IgnoreQueryFilters().Select(b => b.TenantId));
+        var branches = await PerShopAsync(shop => shop.Branches.CountAsync());   // counted in each shop's database
         var owners = await OwnerNamesAsync();
         var current = await CurrentSubscriptions().Include(s => s.Tenant).AsNoTracking().ToListAsync();
 
@@ -127,7 +127,7 @@ public partial class AdminController
         DateTime nowUtc = DateTime.UtcNow;
         DateTime thisMonth = ShopClock.MonthStart();
 
-        var subscriptions = await _db.Subscriptions.IgnoreQueryFilters()
+        var subscriptions = await _db.Subscriptions
             .Include(s => s.Tenant)
             .AsNoTracking()
             .ToListAsync();
@@ -198,7 +198,7 @@ public partial class AdminController
 
         var tenants = await _db.Tenants.AsNoTracking().OrderBy(t => t.Name).ToListAsync();
 
-        var perTenant = (await _db.Subscriptions.IgnoreQueryFilters().AsNoTracking().ToListAsync())
+        var perTenant = (await _db.Subscriptions.AsNoTracking().ToListAsync())
             .GroupBy(s => s.TenantId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
@@ -286,12 +286,15 @@ public partial class AdminController
 
         var tenants = await _db.Tenants.AsNoTracking().ToListAsync();
 
-        var sales = await _db.SalesTransactions.IgnoreQueryFilters()
-            .NotVoided()
-            .Where(s => s.TransactionDate >= fromUtc && s.TransactionDate < toUtc)
-            .GroupBy(s => s.TenantId)
-            .Select(g => new { TenantId = g.Key, Count = g.Count(), Total = g.Sum(s => s.TotalAmount) })
-            .ToDictionaryAsync(x => x.TenantId);
+        // Count and total of the period's sales, from each shop's own database.
+        var sales = await PerShopAsync(async shop =>
+        {
+            var inPeriod = shop.SalesTransactions
+                .NotVoided()
+                .Where(s => s.TransactionDate >= fromUtc && s.TransactionDate < toUtc);
+
+            return new { Count = await inPeriod.CountAsync(), Total = await inPeriod.SumAsync(s => (decimal?)s.TotalAmount) ?? 0m };
+        });
 
         var rows = tenants
             .Select(t => new
@@ -350,7 +353,7 @@ public partial class AdminController
             .Sum(s => s.MonthlyFee);
     }
 
-    /// <summary>Each shop's Owner, e.g. "Grace Tan (small.owner)". Users are not tenant-filtered.</summary>
+    /// <summary>Each shop's Owner, e.g. "Grace Tan (small.owner)".</summary>
     private async Task<Dictionary<int, string>> OwnerNamesAsync() =>
         (await _db.Users.AsNoTracking()
             .Where(u => u.TenantId != null && u.Role == UserRole.Owner)

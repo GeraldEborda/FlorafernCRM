@@ -51,9 +51,12 @@ public sealed class SessionAuthAttribute : Attribute, IAsyncActionFilter
             return;
         }
 
-        var db = http.RequestServices.GetRequiredService<CrmDbContext>();
+        // The account and its shop come from the master database; the shop's database is only chosen
+        // below, from that record (never from anything the client sends).
+        var master = http.RequestServices.GetRequiredService<MasterDbContext>();
+        var shops = http.RequestServices.GetRequiredService<ITenantDbFactory>();
 
-        var user = await ShopAccess.LoadAsync(db, userId);
+        var user = await ShopAccess.LoadAsync(master, shops, userId);
 
         if (user is null || !user.UserIsActive)
         {
@@ -101,7 +104,7 @@ public sealed class SessionAuthAttribute : Attribute, IAsyncActionFilter
         http.Items[UserIdKey] = userId;
         http.Items[UserRoleKey] = user.Role;
 
-        // From here on, every CrmDbContext query in this request only sees this user's shop.
+        // From here on, the request's TenantDbContext is this user's shop's database (and only that one).
         user.ApplyTo(http.RequestServices.GetRequiredService<ITenantContext>());
 
         await next();

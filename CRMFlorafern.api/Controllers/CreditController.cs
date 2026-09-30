@@ -28,13 +28,15 @@ public class CreditController : ControllerBase
     private const int OverdueAfterDays = 14;
     private const string MethodRequired = "Please choose how the customer paid: Cash, GCash, PayMaya or Card.";
 
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
+    private readonly MasterDbContext _master;   // accounts and the shop's name (master database)
     private readonly ITenantContext _tenant;
     private readonly AuditLogger _audit;
 
-    public CreditController(CrmDbContext db, ITenantContext tenant, AuditLogger audit)
+    public CreditController(TenantDbContext db, MasterDbContext master, ITenantContext tenant, AuditLogger audit)
     {
         _db = db;
+        _master = master;
         _tenant = tenant;
         _audit = audit;
     }
@@ -371,17 +373,20 @@ public class CreditController : ControllerBase
     private static string ReceiptNumber(int creditPaymentId, DateTime createdAtUtc) =>
         $"OR-{ShopClock.ToLocal(createdAtUtc).Year}-{creditPaymentId:D6}";
 
-    /// <summary>The receipt of a payment. RecordedBy is looked up (Users are not tenant-filtered, the id is ours).</summary>
+    /// <summary>
+    /// The receipt of a payment. The shop's name and who recorded it come from the master database; the
+    /// user must be one of this shop's accounts (the id is stored without a foreign key).
+    /// </summary>
     private async Task<CreditReceiptDto> ToReceiptAsync(CreditPayment p, Customer customer, Branch branch)
     {
-        string shopName = await _db.Tenants.AsNoTracking()
+        string shopName = await _master.Tenants.AsNoTracking()
             .Where(t => t.TenantId == p.TenantId)
             .Select(t => t.Name)
             .FirstOrDefaultAsync() ?? string.Empty;
 
         string recordedBy = p.RecordedByUserId is int userId
-            ? await _db.Users.AsNoTracking()
-                .Where(u => u.UserId == userId)
+            ? await _master.Users.AsNoTracking()
+                .Where(u => u.UserId == userId && u.TenantId == p.TenantId)
                 .Select(u => (u.FirstName + " " + u.LastName).Trim())
                 .FirstOrDefaultAsync() ?? string.Empty
             : string.Empty;

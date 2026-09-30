@@ -1,17 +1,55 @@
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CRMFlorafern.infrastructure.data
 {
-    public class CrmDbContext : DbContext
+    /// <summary>
+    /// One shop's own database ("FlorafernCRM_<shop code>"): its branches, customers, products, sales,
+    /// payments, loyalty, feedback, campaigns, notifications and its own audit log. The shops, their
+    /// subscriptions and all user accounts are in the master database (MasterDbContext).
+    ///
+    /// Which database: the one registered for the shop in ITenantContext. It is decided when the context
+    /// is first used (after SessionAuth has selected the signed-in user's shop), never from anything the
+    /// client sends, so a request of shop A cannot open shop B's database.
+    ///
+    /// The TenantId columns and query filters are kept although every row in a shop's database belongs
+    /// to that shop: a second layer of protection should a row ever end up in the wrong database.
+    /// </summary>
+    public class TenantDbContext : DbContext
     {
         private readonly ITenantContext _tenant;
+        private readonly ITenantConnections? _connections;
+        private readonly string? _connectionString;
+        private readonly ILoggerFactory? _loggers;
 
-        public CrmDbContext(DbContextOptions<CrmDbContext> options, ITenantContext tenant)
-            : base(options)
+        /// <summary>The database registered for the shop in <paramref name="tenant"/> (looked up when first used).</summary>
+        public TenantDbContext(ITenantContext tenant, ITenantConnections connections, ILoggerFactory? loggers = null)
         {
             _tenant = tenant;
+            _connections = connections;
+            _loggers = loggers;
+        }
+
+        /// <summary>A database given by its connection string (creating a shop, design-time tools).</summary>
+        public TenantDbContext(ITenantContext tenant, string connectionString, ILoggerFactory? loggers = null)
+        {
+            _tenant = tenant;
+            _connectionString = connectionString;
+            _loggers = loggers;
+        }
+
+        protected override void OnConfiguring(DbContextOptionsBuilder options)
+        {
+            string connection = _connectionString ?? _connections!.For(
+                _tenant.TenantId ?? throw new InvalidOperationException(
+                    "No shop is selected, so there is no shop database to open. (The Super Admin reads shops through ITenantDbFactory.)"));
+
+            options.UseSqlServer(connection);
+
+            if (_loggers != null)
+                options.UseLoggerFactory(_loggers);
         }
 
         /// <summary>
@@ -20,16 +58,13 @@ namespace CRMFlorafern.infrastructure.data
         /// </summary>
         private int? CurrentTenantId => _tenant.TenantId;
 
-        public DbSet<Tenant> Tenants => Set<Tenant>();
         public DbSet<Branch> Branches => Set<Branch>();
-        public DbSet<Subscription> Subscriptions => Set<Subscription>();
         public DbSet<Customer> Customers => Set<Customer>();
         public DbSet<CustomerPreference> CustomerPreferences => Set<CustomerPreference>();
         public DbSet<CustomerOccasion> CustomerOccasions => Set<CustomerOccasion>();
         public DbSet<Product> Products => Set<Product>();
         public DbSet<SalesTransaction> SalesTransactions => Set<SalesTransaction>();
         public DbSet<SalesDetail> SalesDetails => Set<SalesDetail>();
-        public DbSet<User> Users => Set<User>();
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<CreditPayment> CreditPayments => Set<CreditPayment>();
         public DbSet<LoyaltyReward> LoyaltyRewards => Set<LoyaltyReward>();
@@ -46,19 +81,6 @@ namespace CRMFlorafern.infrastructure.data
 
             base.OnModelCreating(builder);
 
-            // TENANT (a subscribed shop)
-            builder.Entity<Tenant>(e =>
-            {
-                e.HasKey(t => t.TenantId);
-                e.Property(t => t.Name).IsRequired().HasMaxLength(150);
-                e.Property(t => t.Slug).IsRequired().HasMaxLength(60);
-                e.Property(t => t.Tier).HasConversion<int>();
-                e.Property(t => t.ContactEmail).HasMaxLength(200);
-                e.Property(t => t.ContactNumber).HasMaxLength(30);
-                e.Property(t => t.Address).HasMaxLength(300);
-                e.HasIndex(t => t.Slug).IsUnique();
-            });
-
             // BRANCH
             builder.Entity<Branch>(e =>
             {
@@ -67,55 +89,7 @@ namespace CRMFlorafern.infrastructure.data
                 e.Property(b => b.Address).HasMaxLength(300);
                 e.Property(b => b.ContactNumber).HasMaxLength(30);
                 e.HasIndex(b => new { b.TenantId, b.Name }).IsUnique();
-
-                e.HasOne(b => b.Tenant)
-                    .WithMany(t => t.Branches)
-                    .HasForeignKey(b => b.TenantId)
-                    .OnDelete(DeleteBehavior.Restrict);
             });
-
-            // SUBSCRIPTION
-            builder.Entity<Subscription>(e =>
-            {
-                e.HasKey(s => s.SubscriptionId);
-                e.Property(s => s.Tier).HasConversion<int>();
-                e.Property(s => s.MonthlyFee).HasPrecision(18, 2);
-                e.Property(s => s.Status).IsRequired().HasMaxLength(20);
-                e.Property(s => s.Notes).HasMaxLength(300);
-
-                e.HasOne(s => s.Tenant)
-                    .WithMany(t => t.Subscriptions)
-                    .HasForeignKey(s => s.TenantId)
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
-            // USER
-            builder.Entity<User>(e =>
-            {
-                e.HasKey(u => u.UserId);
-                e.Property(u => u.FirstName).IsRequired().HasMaxLength(100);
-                e.Property(u => u.LastName).HasMaxLength(100);
-                e.Property(u => u.Username).IsRequired().HasMaxLength(100);
-                e.Property(u => u.Email).HasMaxLength(200);
-                e.Property(u => u.ContactNumber).HasMaxLength(30);
-                e.Property(u => u.TermsVersion).HasMaxLength(20);
-                e.Property(u => u.PasswordHash).IsRequired();
-                e.Property(u => u.PasswordSalt).IsRequired();
-                e.Property(u => u.Role).HasConversion<int>();
-                e.HasIndex(u => u.Username).IsUnique();   // usernames stay unique across all shops
-
-                // Users are not tenant-filtered: sign-in has to find a user before the shop is known.
-                e.HasOne(u => u.Tenant)
-                    .WithMany(t => t.Users)
-                    .HasForeignKey(u => u.TenantId)
-                    .OnDelete(DeleteBehavior.Restrict);
-
-                e.HasOne(u => u.Branch)
-                    .WithMany()
-                    .HasForeignKey(u => u.BranchId)
-                    .OnDelete(DeleteBehavior.Restrict);
-            });
-
 
             // CUSTOMER
             builder.Entity<Customer>(entity =>
@@ -411,7 +385,7 @@ namespace CRMFlorafern.infrastructure.data
                     .OnDelete(DeleteBehavior.Cascade);
             });
 
-            // AUDIT LOG (not tenant-filtered: TenantId is null for platform-wide entries)
+            // AUDIT LOG (this shop's own actions; the platform's are in the master database)
             builder.Entity<AuditLog>(entity =>
             {
                 entity.HasKey(x => x.AuditLogId);
@@ -422,20 +396,14 @@ namespace CRMFlorafern.infrastructure.data
                 entity.Property(x => x.EntityType).HasMaxLength(50);
                 entity.Property(x => x.Details).HasMaxLength(500).IsRequired();
 
-                entity.HasOne<Tenant>()
-                    .WithMany()
-                    .HasForeignKey(x => x.TenantId)
-                    .OnDelete(DeleteBehavior.Restrict);
-
                 entity.HasIndex(x => new { x.TenantId, x.CreatedAt });
                 entity.HasIndex(x => x.CreatedAt);
             });
 
-            // MULTI-TENANCY: every shop-owned table gets a TenantId foreign key and a filter,
-            // so each query only sees the signed-in shop's rows. The Super Admin's cross-shop
-            // screens opt out with IgnoreQueryFilters().
-            ConfigureTenantOwned<Branch>(builder, hasTenantNavigation: true);
-            ConfigureTenantOwned<Subscription>(builder, hasTenantNavigation: true);
+            // DEFENSE IN DEPTH: every table keeps its TenantId and a filter on it, so a query only ever
+            // returns the current shop's rows even though the database holds one shop. (The Tenants table
+            // itself is in the master database, so TenantId is a plain column here, not a foreign key.)
+            ConfigureTenantOwned<Branch>(builder);
             ConfigureTenantOwned<Customer>(builder);
             ConfigureTenantOwned<CustomerPreference>(builder);
             ConfigureTenantOwned<CustomerOccasion>(builder);
@@ -451,21 +419,10 @@ namespace CRMFlorafern.infrastructure.data
             ConfigureTenantOwned<CampaignRecipient>(builder);
         }
 
-        private void ConfigureTenantOwned<T>(ModelBuilder builder, bool hasTenantNavigation = false)
+        private void ConfigureTenantOwned<T>(ModelBuilder builder)
             where T : class, ITenantOwned
         {
-            var entity = builder.Entity<T>();
-
-            // Branch and Subscription configure their FK (with navigation) above.
-            if (!hasTenantNavigation)
-            {
-                entity.HasOne<Tenant>()
-                    .WithMany()
-                    .HasForeignKey(x => x.TenantId)
-                    .OnDelete(DeleteBehavior.Restrict);
-            }
-
-            entity.HasQueryFilter(x => x.TenantId == CurrentTenantId);
+            builder.Entity<T>().HasQueryFilter(x => x.TenantId == CurrentTenantId);
         }
 
         // =========================================================

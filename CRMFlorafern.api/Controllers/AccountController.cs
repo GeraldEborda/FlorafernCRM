@@ -23,10 +23,11 @@ public class AccountController : ControllerBase
     private const string TermsVersion = TermsOfUse.CurrentVersion;
     private const string TermsEffectiveDate = TermsOfUse.EffectiveDate;
 
-    private readonly CrmDbContext _db;
+    // The signed-in user's own account row: accounts are in the master database.
+    private readonly MasterDbContext _db;
     private readonly AuditLogger _audit;
 
-    public AccountController(CrmDbContext db, AuditLogger audit)
+    public AccountController(MasterDbContext db, AuditLogger audit)
     {
         _db = db;
         _audit = audit;

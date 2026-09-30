@@ -24,10 +24,10 @@ namespace CRMFlorafern.api.Controllers;
 [RequireFeature(Feature.Actions)]   // Small and Enterprise plans
 public class LoyaltyController : ControllerBase
 {
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
     private readonly AuditLogger _audit;
 
-    public LoyaltyController(CrmDbContext db, AuditLogger audit)
+    public LoyaltyController(TenantDbContext db, AuditLogger audit)
     {
         _db = db;
         _audit = audit;

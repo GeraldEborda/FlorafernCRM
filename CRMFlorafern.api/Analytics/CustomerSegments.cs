@@ -115,7 +115,7 @@ public static class CustomerSegments
     }
 
     /// <summary>The segment of every customer of the current shop who has bought at least once (all branches).</summary>
-    public static async Task<Dictionary<int, string>> ForShopAsync(CrmDbContext db)
+    public static async Task<Dictionary<int, string>> ForShopAsync(TenantDbContext db)
     {
         var sales = await db.SalesTransactions
             .NotVoided()

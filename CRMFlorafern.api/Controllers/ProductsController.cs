@@ -19,10 +19,10 @@ namespace CRMFlorafern.api.Controllers
     [SessionAuth(UserRole.Owner, UserRole.Manager, UserRole.Florist)]
     public class ProductsController : ControllerBase
     {
-        private readonly CrmDbContext _context;
+        private readonly TenantDbContext _context;
         private readonly AuditLogger _audit;
 
-        public ProductsController(CrmDbContext context, AuditLogger audit)
+        public ProductsController(TenantDbContext context, AuditLogger audit)
         {
             _context = context;
             _audit = audit;

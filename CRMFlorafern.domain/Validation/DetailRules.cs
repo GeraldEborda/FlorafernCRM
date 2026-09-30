@@ -11,7 +11,7 @@ namespace CRMFlorafern.domain.Validation;
 /// </summary>
 public static class DetailRules
 {
-    /// <summary>Column sizes of Users (CrmDbContext).</summary>
+    /// <summary>Column sizes of Users (TenantDbContext).</summary>
     public const int NameMax = 100, UsernameMax = 100, UserEmailMax = 200, ContactMax = 30;
 
     /// <summary>An optional email address: empty, or a single valid address of at most maxLength characters.</summary>

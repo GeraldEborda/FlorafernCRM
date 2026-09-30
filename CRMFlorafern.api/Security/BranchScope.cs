@@ -6,7 +6,7 @@ namespace CRMFlorafern.api.Security;
 /// <summary>
 /// Which branch's sales a request may see. Staff assigned to one branch always get their own branch,
 /// whatever they ask for; everyone else gets the branch they asked for, or all branches (null).
-/// The shop filter in CrmDbContext still applies, so a branch of another shop matches nothing.
+/// The shop filter in TenantDbContext still applies, so a branch of another shop matches nothing.
 ///
 ///   var branchId = BranchScope.Resolve(_tenant, requestedBranchId);
 ///   var sales = _db.SalesTransactions.InBranch(branchId);

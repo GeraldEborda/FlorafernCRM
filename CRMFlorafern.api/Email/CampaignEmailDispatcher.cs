@@ -44,7 +44,9 @@ public class CampaignEmailDispatcher
 
         scope.ServiceProvider.GetRequiredService<ITenantContext>().SetTenant(tenantId, tier, branchId);
 
-        var db = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        // The scope's shop is set above, so this is that shop's own database.
+        var db = scope.ServiceProvider.GetRequiredService<TenantDbContext>();
+        var master = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
         var sender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
         var audit = scope.ServiceProvider.GetRequiredService<AuditLogger>();
 
@@ -68,7 +70,7 @@ public class CampaignEmailDispatcher
                 .Select(c => new { c.CustomerId, c.FirstName, c.LastName })
                 .ToDictionaryAsync(c => c.CustomerId);
 
-            string shopName = await ShopName.OfAsync(db, tenantId);
+            string shopName = await ShopName.OfAsync(master, tenantId);
 
             var messages = pending.Select(r =>
             {
@@ -139,10 +141,10 @@ public class CampaignEmailDispatcher
     }
 
     /// <summary>
-    /// At start-up: a campaign still "Sending" was cut off by a restart. It is closed as Sent, with the
+    /// At start-up, for each shop's database: a campaign still "Sending" was cut off by a restart. It is closed as Sent, with the
     /// recipients who were not reached marked Failed, so it is never left in between (or sent again).
     /// </summary>
-    public static async Task RecoverInterruptedAsync(CrmDbContext db)
+    public static async Task RecoverInterruptedAsync(TenantDbContext db)
     {
         var stuck = await db.MarketingCampaigns
             .IgnoreQueryFilters()

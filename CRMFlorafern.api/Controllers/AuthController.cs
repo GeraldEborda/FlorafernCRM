@@ -7,6 +7,7 @@ using CRMFlorafern.domain.Enums;
 using CRMFlorafern.domain.Tenancy;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Security;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,12 +17,15 @@ namespace CRMFlorafern.api.Controllers;
 [Route("api/auth")]
 public class AuthController : ControllerBase
 {
-    private readonly CrmDbContext _db;
+    // Accounts are in the master database, so sign-in works before the shop is known.
+    private readonly MasterDbContext _db;
+    private readonly ITenantDbFactory _shops;
     private readonly AuditLogger _audit;
 
-    public AuthController(CrmDbContext db, AuditLogger audit)
+    public AuthController(MasterDbContext db, ITenantDbFactory shops, AuditLogger audit)
     {
         _db = db;
+        _shops = shops;
         _audit = audit;
     }
 
@@ -61,7 +65,7 @@ public class AuthController : ControllerBase
         LoginThrottle.Reset(req.Username);
 
         // Correct password, but the shop is deactivated or its subscription has expired.
-        var access = await ShopAccess.LoadAsync(_db, user.UserId);
+        var access = await ShopAccess.LoadAsync(_db, _shops, user.UserId);
         if (access is null)
             return Unauthorized(new { message = "Invalid credentials." });
 
@@ -102,7 +106,7 @@ public class AuthController : ControllerBase
         var user = await _db.Users.FindAsync(userId);
         if (user is null || !user.IsActive) return Unauthorized();
 
-        var access = await ShopAccess.LoadAsync(_db, userId);
+        var access = await ShopAccess.LoadAsync(_db, _shops, userId);
         if (access is null) return Unauthorized();
 
         if (access.DenialReason is string reason)

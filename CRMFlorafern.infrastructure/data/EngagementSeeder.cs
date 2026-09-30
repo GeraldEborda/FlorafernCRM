@@ -12,7 +12,7 @@ namespace CRMFlorafern.infrastructure.data;
 
 /// <summary>
 /// Demo Feedback &amp; Inquiries (every plan) and Marketing Campaigns (plans with the Actions feature) for the
-/// shop selected in ITenantContext, so those screens are not empty in a demo. Runs after DemoDataSeeder (it
+/// shop whose database is given, so those screens are not empty in a demo. Runs after DemoDataSeeder (it
 /// needs the shop's customers and staff). Each part only runs while the shop has none of those rows yet, and a
 /// fixed random seed per plan gives the same data after every reset.
 /// </summary>
@@ -79,11 +79,12 @@ public static class EngagementSeeder
         ("Jenny Uy", "0926 554 1093")
     };
 
-    public static async Task SeedAsync(CrmDbContext db, int tenantId, SubscriptionTier tier, CampaignRecipients campaignRecipients)
+    public static async Task SeedAsync(TenantDbContext db, MasterDbContext master, int tenantId, SubscriptionTier tier, CampaignRecipients campaignRecipients)
     {
         try
         {
-            var staff = await db.Users
+            // The shop's staff accounts are in the master database.
+            var staff = await master.Users
                 .AsNoTracking()
                 .Where(u => u.TenantId == tenantId && u.IsActive)
                 .Select(u => new { u.UserId, u.Role })
@@ -116,7 +117,7 @@ public static class EngagementSeeder
     // =============================================================
 
     private static async Task SeedFeedbackAsync(
-        CrmDbContext db, SubscriptionTier tier, Random rng, List<int> anyone, List<int> managers)
+        TenantDbContext db, SubscriptionTier tier, Random rng, List<int> anyone, List<int> managers)
     {
         if (await db.CustomerFeedbacks.AnyAsync())
             return;
@@ -237,7 +238,7 @@ public static class EngagementSeeder
         "Happy birthday, {FirstName}! Celebrate with a free single-stem rose on your next visit to {ShopName} this month.";
 
     private static async Task SeedCampaignsAsync(
-        CrmDbContext db, SubscriptionTier tier, Random rng, List<int> managers, CampaignRecipients campaignRecipients)
+        TenantDbContext db, SubscriptionTier tier, Random rng, List<int> managers, CampaignRecipients campaignRecipients)
     {
         if (await db.MarketingCampaigns.AnyAsync())
             return;

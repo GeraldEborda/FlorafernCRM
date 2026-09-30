@@ -10,7 +10,7 @@ namespace CRMFlorafern.infrastructure.data;
 /// </summary>
 public static class LoyaltyRewardSeeder
 {
-    public static async Task SeedAsync(CrmDbContext db)
+    public static async Task SeedAsync(TenantDbContext db)
     {
         if (await db.LoyaltyRewards.AnyAsync())
             return;

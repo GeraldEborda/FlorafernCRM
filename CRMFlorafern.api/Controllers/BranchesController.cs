@@ -21,13 +21,15 @@ namespace CRMFlorafern.api.Controllers;
 [RequireFeature(Feature.Branching)]
 public class BranchesController : ControllerBase
 {
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;       // the shop's branches (its own database)
+    private readonly MasterDbContext _master;   // the staff accounts (master database)
     private readonly ITenantContext _tenant;
     private readonly AuditLogger _audit;
 
-    public BranchesController(CrmDbContext db, ITenantContext tenant, AuditLogger audit)
+    public BranchesController(TenantDbContext db, MasterDbContext master, ITenantContext tenant, AuditLogger audit)
     {
         _db = db;
+        _master = master;
         _tenant = tenant;
         _audit = audit;
     }
@@ -41,7 +43,7 @@ public class BranchesController : ControllerBase
     {
         int tenantId = _tenant.TenantId!.Value;
 
-        var staffPerBranch = await _db.Users
+        var staffPerBranch = await _master.Users
             .AsNoTracking()
             .Where(u => u.TenantId == tenantId && u.IsActive && u.BranchId != null)
             .GroupBy(u => u.BranchId!.Value)
@@ -170,8 +172,8 @@ public class BranchesController : ControllerBase
     {
         int tenantId = _tenant.TenantId!.Value;
 
-        // Users are not tenant-filtered (sign-in needs them), so limit to this shop explicitly.
-        var staff = await _db.Users
+        // The master database holds every shop's accounts, so limit to this shop explicitly.
+        var staff = await _master.Users
             .AsNoTracking()
             .Where(u => u.TenantId == tenantId)
             .OrderBy(u => u.Role)
@@ -183,10 +185,15 @@ public class BranchesController : ControllerBase
                 Username = u.Username,
                 Role = u.Role.ToString(),
                 IsActive = u.IsActive,
-                BranchId = u.BranchId,
-                BranchName = u.Branch != null ? u.Branch.Name : "All branches"
+                BranchId = u.BranchId
             })
             .ToListAsync();
+
+        // Branch names come from the shop's own database (no join across the two databases).
+        var branchNames = await _db.Branches.AsNoTracking().ToDictionaryAsync(b => b.BranchId, b => b.Name);
+
+        foreach (var member in staff)
+            member.BranchName = member.BranchId is int b && branchNames.TryGetValue(b, out var name) ? name : "All branches";
 
         return Ok(staff);
     }
@@ -201,7 +208,7 @@ public class BranchesController : ControllerBase
     {
         int tenantId = _tenant.TenantId!.Value;
 
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.TenantId == tenantId);
+        var user = await _master.Users.FirstOrDefaultAsync(u => u.UserId == userId && u.TenantId == tenantId);
         if (user == null)
             return NotFound(new { message = "Staff account not found." });
 
@@ -214,7 +221,7 @@ public class BranchesController : ControllerBase
             return BadRequest(new { message = branchError });
 
         StaffBranches.Assign(user, branch);
-        await _db.SaveChangesAsync();
+        await _master.SaveChangesAsync();
 
         await _audit.LogAsync(AuditActions.StaffUpdated,
             StaffBranches.AuditDetails(user, branch?.Name ?? "All branches"), "User", user.UserId);
@@ -257,7 +264,7 @@ public class BranchesController : ControllerBase
     private Task<int> StaffCountAsync(int branchId)
     {
         int tenantId = _tenant.TenantId!.Value;
-        return _db.Users.CountAsync(u => u.TenantId == tenantId && u.IsActive && u.BranchId == branchId);
+        return _master.Users.CountAsync(u => u.TenantId == tenantId && u.IsActive && u.BranchId == branchId);
     }
 
     private static BranchDto ToDto(Branch b, int staffCount) => new()

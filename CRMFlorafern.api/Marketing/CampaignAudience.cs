@@ -54,18 +54,18 @@ public static class CampaignAudience
     }
 
     /// <summary>Loads everything Filter needs for the shop selected in ITenantContext.</summary>
-    public static async Task<Snapshot> LoadAsync(CrmDbContext db) =>
+    public static async Task<Snapshot> LoadAsync(TenantDbContext db) =>
         new(await ConsentingCustomersAsync(db), await CustomerSegments.ForShopAsync(db), await BirthdayCustomerIdsAsync(db));
 
     /// <summary>Active customers who agreed to marketing. Nobody else is ever included.</summary>
-    private static Task<List<Member>> ConsentingCustomersAsync(CrmDbContext db) =>
+    private static Task<List<Member>> ConsentingCustomersAsync(TenantDbContext db) =>
         db.Customers
             .AsNoTracking()
             .Where(c => c.IsActive && c.Preference != null && c.Preference.MarketingConsent)
             .Select(c => new Member(c.CustomerId, c.FirstName, c.LastName, c.ContactNumber, c.Email))
             .ToListAsync();
 
-    private static async Task<HashSet<int>> BirthdayCustomerIdsAsync(CrmDbContext db)
+    private static async Task<HashSet<int>> BirthdayCustomerIdsAsync(TenantDbContext db)
     {
         int month = ShopClock.Now.Month;   // local (Manila) month
 

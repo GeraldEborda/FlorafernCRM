@@ -33,12 +33,14 @@ public class BusinessIntelligenceController : ControllerBase
     private const string NeedsAttention = CustomerSegments.NeedsAttention;
     private const string Lost = CustomerSegments.Lost;
 
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
+    private readonly MasterDbContext _master;   // accounts and the shop's name (master database)
     private readonly ITenantContext _tenant;
 
-    public BusinessIntelligenceController(CrmDbContext db, ITenantContext tenant)
+    public BusinessIntelligenceController(TenantDbContext db, MasterDbContext master, ITenantContext tenant)
     {
         _db = db;
+        _master = master;
         _tenant = tenant;
     }
 
@@ -533,7 +535,7 @@ public class BusinessIntelligenceController : ControllerBase
             .ToList();
 
         // Sign the suggested messages with this shop's name; {FirstName} stays for each customer.
-        string shopName = await ShopName.OfAsync(_db, _tenant.TenantId);
+        string shopName = await ShopName.OfAsync(_master, _tenant.TenantId);
 
         foreach (var action in actions)
             action.SuggestedMessage = MessageTemplate.Fill(action.SuggestedMessage, shopName: shopName);

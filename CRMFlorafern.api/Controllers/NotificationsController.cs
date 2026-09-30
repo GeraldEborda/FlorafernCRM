@@ -24,10 +24,10 @@ public class NotificationsController : ControllerBase
 {
     private const int OverdueAfterDays = 14;
 
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
     private readonly AuditLogger _audit;
 
-    public NotificationsController(CrmDbContext db, AuditLogger audit)
+    public NotificationsController(TenantDbContext db, AuditLogger audit)
     {
         _db = db;
         _audit = audit;

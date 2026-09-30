@@ -29,7 +29,8 @@ public class Tenant
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-    public ICollection<Branch> Branches { get; set; } = new List<Branch>();
+    /// <summary>Where this shop's own data lives (its branches, customers, sales... are in that database).</summary>
+    public TenantDatabase? Database { get; set; }
 
     public ICollection<Subscription> Subscriptions { get; set; } = new List<Subscription>();
 

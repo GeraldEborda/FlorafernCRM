@@ -8,6 +8,7 @@ using CRMFlorafern.domain.Enums;
 using CRMFlorafern.domain.Validation;
 using CRMFlorafern.infrastructure.data;
 using CRMFlorafern.infrastructure.Security;
+using CRMFlorafern.infrastructure.Tenancy;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,21 +16,29 @@ namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
 /// Super Admin module: shops (tenants), their subscriptions, and analytics across all shops.
-/// The Super Admin belongs to no shop, so every query here uses IgnoreQueryFilters() and names the
-/// shop explicitly. Only totals per shop leave this controller - never individual customers' details.
+/// The shops, subscriptions and accounts are in the master database (_db). Everything a shop owns is in
+/// that shop's own database, so the cross-shop figures are read shop by shop (PerShopAsync) and added up
+/// here. Only totals per shop leave this controller - never individual customers' details.
 /// </summary>
 [ApiController]
 [Route("api/admin")]
 [SessionAuth(UserRole.SuperAdmin)]
 public partial class AdminController : ControllerBase
 {
-    private readonly CrmDbContext _db;
+    private readonly MasterDbContext _db;
+    private readonly ITenantDbFactory _shops;
+    private readonly TenantProvisioner _provisioner;
     private readonly AuditLogger _audit;
+    private readonly ILogger<AdminController> _logger;
 
-    public AdminController(CrmDbContext db, AuditLogger audit)
+    public AdminController(MasterDbContext db, ITenantDbFactory shops, TenantProvisioner provisioner, AuditLogger audit,
+        ILogger<AdminController> logger)
     {
         _db = db;
+        _shops = shops;
+        _provisioner = provisioner;
         _audit = audit;
+        _logger = logger;
     }
 
     // =============================================================
@@ -41,15 +50,15 @@ public partial class AdminController : ControllerBase
     {
         var tenants = await _db.Tenants.AsNoTracking().OrderBy(t => t.Name).ToListAsync();
 
-        var branches = await CountPerTenantAsync(_db.Branches.IgnoreQueryFilters().Select(b => b.TenantId));
-        var customers = await CountPerTenantAsync(_db.Customers.IgnoreQueryFilters().Select(c => c.TenantId));
         var users = await CountPerTenantAsync(_db.Users.Where(u => u.TenantId != null).Select(u => u.TenantId!.Value));
 
-        var sales = await _db.SalesTransactions.IgnoreQueryFilters()
-            .NotVoided()
-            .GroupBy(s => s.TenantId)
-            .Select(g => new { TenantId = g.Key, Total = g.Sum(s => s.TotalAmount) })
-            .ToDictionaryAsync(x => x.TenantId, x => x.Total);
+        // Branches, customers and sales are counted in each shop's own database.
+        var shopTotals = await PerShopAsync(async shop => new
+        {
+            Branches = await shop.Branches.CountAsync(),
+            Customers = await shop.Customers.CountAsync(),
+            Sales = await shop.SalesTransactions.NotVoided().SumAsync(s => (decimal?)s.TotalAmount) ?? 0m
+        });
 
         var endDates = await CurrentSubscriptions()
             .Select(s => new { s.TenantId, s.EndDate })
@@ -65,16 +74,20 @@ public partial class AdminController : ControllerBase
             ContactEmail = t.ContactEmail,
             ContactNumber = t.ContactNumber,
             Address = t.Address,
-            BranchCount = branches.GetValueOrDefault(t.TenantId),
+            BranchCount = shopTotals.GetValueOrDefault(t.TenantId)?.Branches ?? 0,
             UserCount = users.GetValueOrDefault(t.TenantId),
-            CustomerCount = customers.GetValueOrDefault(t.TenantId),
-            TotalSales = sales.GetValueOrDefault(t.TenantId),
+            CustomerCount = shopTotals.GetValueOrDefault(t.TenantId)?.Customers ?? 0,
+            TotalSales = shopTotals.GetValueOrDefault(t.TenantId)?.Sales ?? 0m,
             SubscriptionEndDate = endDates.FirstOrDefault(e => e.TenantId == t.TenantId)?.EndDate,
             CreatedAt = t.CreatedAt
         }).ToList());
     }
 
-    /// <summary>Creates a shop with its main branch, first subscription and Owner account, in one go.</summary>
+    /// <summary>
+    /// Creates a shop in one go: the shop, its first subscription and Owner account in the master database,
+    /// then the shop's own database (FlorafernCRM_&lt;shop code&gt;, with the tenant tables) and its main
+    /// branch in it. If the database cannot be set up, nothing is kept: the master records are rolled back.
+    /// </summary>
     [HttpPost("tenants")]
     public async Task<ActionResult<TenantListItemDto>> CreateTenant([FromBody] CreateTenantRequest request)
     {
@@ -101,21 +114,11 @@ public partial class AdminController : ControllerBase
             Address = request.Address.Trim()
         };
 
+        // Master records first, inside a transaction that is only committed once the shop's database is ready.
         await using var transaction = await _db.Database.BeginTransactionAsync();
 
         _db.Tenants.Add(tenant);
         await _db.SaveChangesAsync();
-
-        // TenantId is set explicitly: the Super Admin has no shop of their own to stamp.
-        _db.Branches.Add(new Branch
-        {
-            TenantId = tenant.TenantId,
-            Name = DbSeeder.MainBranchName,
-            Address = tenant.Address,
-            ContactNumber = tenant.ContactNumber,
-            IsMain = true,
-            IsActive = true
-        });
 
         _db.Subscriptions.Add(new Subscription
         {
@@ -147,7 +150,56 @@ public partial class AdminController : ControllerBase
         });
 
         await _db.SaveChangesAsync();
-        await transaction.CommitAsync();
+
+        // The shop's own database, and its main branch in it.
+        string? databaseName = null;
+        bool databaseCreated = false;
+
+        try
+        {
+            var (database, created) = await _provisioner.ProvisionAsync(_db, tenant);
+            databaseName = database.DatabaseName;
+            databaseCreated = created;
+
+            await using var shop = _shops.OpenDatabase(tenant.TenantId, databaseName, tenant.Tier);
+
+            // A database that already holds a shop's data is never reused for another shop.
+            if (await shop.Branches.IgnoreQueryFilters().AnyAsync())
+                throw new InvalidOperationException($"The database {databaseName} already contains another shop's data.");
+
+            shop.Branches.Add(new Branch
+            {
+                TenantId = tenant.TenantId,
+                Name = DbSeeder.MainBranchName,
+                Address = tenant.Address,
+                ContactNumber = tenant.ContactNumber,
+                IsMain = true,
+                IsActive = true
+            });
+
+            await shop.SaveChangesAsync();
+            await transaction.CommitAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not set up the database of the new shop {Shop} ({Slug})", tenant.Name, tenant.Slug);
+
+            // Undo everything: the master records, and the database if this request created it.
+            await transaction.RollbackAsync();
+
+            if (databaseCreated && databaseName != null)
+            {
+                try { await _provisioner.DropAsync(tenant.TenantId, databaseName); }
+                catch (Exception dropError) { _logger.LogError(dropError, "Could not remove the unfinished database {Database}", databaseName); }
+            }
+
+            return StatusCode(StatusCodes.Status500InternalServerError, new
+            {
+                message = $"The shop was not created, because its database could not be set up: {ex.GetBaseException().Message} " +
+                          "Nothing was saved. If the server does not let the app create databases, create an empty one and " +
+                          "set its connection string as ConnectionStrings:Tenant_<shop id> first."
+            });
+        }
 
         await _audit.LogAsync(AuditActions.ShopCreated,
             $"Created {tenant.Name} ({tenant.Slug}) on the {tenant.Tier} plan at ₱{request.MonthlyFee:N2}/month; owner sign-in \"{username}\".",
@@ -194,7 +246,7 @@ public partial class AdminController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Deactivated shops cannot sign in; their data is kept.</summary>
+    /// <summary>Deactivated shops cannot sign in; their data (and their database) is kept.</summary>
     [HttpPut("tenants/{id:int}/status")]
     public async Task<IActionResult> SetTenantStatus(int id, [FromBody] SetTenantStatusRequest request)
     {
@@ -225,7 +277,7 @@ public partial class AdminController : ControllerBase
         if (UsersController.ValidateNewPassword(request?.NewPassword) is string error)
             return BadRequest(new { message = error });
 
-        // Users are not tenant-filtered; each shop has one Owner.
+        // Each shop has one Owner.
         var owner = await _db.Users
             .Where(u => u.TenantId == tenantId && u.Role == UserRole.Owner)
             .OrderBy(u => u.UserId)
@@ -258,7 +310,7 @@ public partial class AdminController : ControllerBase
     [HttpGet("subscriptions")]
     public async Task<ActionResult<List<SubscriptionDto>>> GetSubscriptions([FromQuery] int? tenantId)
     {
-        var query = _db.Subscriptions.IgnoreQueryFilters().AsNoTracking();
+        var query = _db.Subscriptions.AsNoTracking();
 
         if (tenantId is int id)
             query = query.Where(s => s.TenantId == id);
@@ -291,7 +343,7 @@ public partial class AdminController : ControllerBase
         if (tenant == null)
             return NotFound(new { message = "Shop not found." });
 
-        var active = await _db.Subscriptions.IgnoreQueryFilters()
+        var active = await _db.Subscriptions
             .Where(s => s.TenantId == id && s.Status == "Active")
             .ToListAsync();
 
@@ -338,7 +390,7 @@ public partial class AdminController : ControllerBase
     [HttpPut("subscriptions/{id:int}/cancel")]
     public async Task<ActionResult<SubscriptionDto>> CancelSubscription(int id)
     {
-        var subscription = await _db.Subscriptions.IgnoreQueryFilters()
+        var subscription = await _db.Subscriptions
             .Include(s => s.Tenant)
             .FirstOrDefaultAsync(s => s.SubscriptionId == id);
 
@@ -377,19 +429,21 @@ public partial class AdminController : ControllerBase
 
         var current = await CurrentSubscriptions().Include(s => s.Tenant).AsNoTracking().ToListAsync();
 
-        var salesPerTenant = await _db.SalesTransactions.IgnoreQueryFilters()
+        // The last 12 months of sales, read from each shop's own database and combined here.
+        var salesPerShop = await PerShopAsync(shop => shop.SalesTransactions
             .NotVoided()
             .Where(s => s.TransactionDate >= firstMonth)
-            .GroupBy(s => s.TenantId)
-            .Select(g => new { TenantId = g.Key, Total = g.Sum(s => s.TotalAmount), Count = g.Count() })
-            .ToListAsync();
+            .Select(s => new { s.TransactionDate, s.TotalAmount })
+            .ToListAsync());
+
+        var salesPerTenant = salesPerShop
+            .Where(x => x.Value.Count > 0)
+            .Select(x => new { TenantId = x.Key, Total = x.Value.Sum(s => s.TotalAmount), Count = x.Value.Count })
+            .ToList();
 
         // Grouped by local month in memory (SQL would group by the UTC month).
-        var salesPerMonth = (await _db.SalesTransactions.IgnoreQueryFilters()
-                .NotVoided()
-                .Where(s => s.TransactionDate >= firstMonth)
-                .Select(s => new { s.TransactionDate, s.TotalAmount })
-                .ToListAsync())
+        var salesPerMonth = salesPerShop.Values
+            .SelectMany(list => list)
             .Select(s => new { Local = ShopClock.ToLocal(s.TransactionDate), s.TotalAmount })
             .GroupBy(s => new { s.Local.Year, s.Local.Month })
             .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(s => s.TotalAmount) })
@@ -449,11 +503,34 @@ public partial class AdminController : ControllerBase
     // helpers
     // =============================================================
 
+    /// <summary>
+    /// Runs the same read in every shop's own database and returns the results by shop (TenantId).
+    /// Shops without a database yet are skipped. This is how the Super Admin's cross-shop screens get
+    /// their figures now that the shops no longer share one database.
+    /// </summary>
+    private async Task<Dictionary<int, T>> PerShopAsync<T>(Func<TenantDbContext, Task<T>> read)
+    {
+        var shops = await _db.TenantDatabases
+            .AsNoTracking()
+            .Select(d => new { d.TenantId, d.Tenant!.Tier })
+            .ToListAsync();
+
+        var results = new Dictionary<int, T>();
+
+        foreach (var s in shops)
+        {
+            await using var shop = _shops.Open(s.TenantId, s.Tier);
+            results[s.TenantId] = await read(shop);
+        }
+
+        return results;
+    }
+
     /// <summary>Each shop's Active subscription that has not passed its end date.</summary>
     private IQueryable<Subscription> CurrentSubscriptions()
     {
         DateTime now = DateTime.UtcNow;
-        return _db.Subscriptions.IgnoreQueryFilters()
+        return _db.Subscriptions
             .Where(s => s.Status == "Active" && (s.EndDate == null || s.EndDate >= now));
     }
 
@@ -526,7 +603,7 @@ public partial class AdminController : ControllerBase
         return null;
     }
 
-    /// <summary>Lengths match the Tenants columns (CrmDbContext): name 150, email 200, contact number 30, address 300.</summary>
+    /// <summary>Lengths match the Tenants columns (TenantDbContext): name 150, email 200, contact number 30, address 300.</summary>
     private static string? ValidateShopDetails(string? name, string? email, string? contactNumber, string? address)
     {
         if ((name ?? string.Empty).Trim().Length > 150)

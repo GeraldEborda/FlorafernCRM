@@ -81,7 +81,7 @@ public static class DemoDataSeeder
     private static readonly string[] Arrangements =
         { "Bouquets", "Vase Arrangements", "Centerpieces", "Gift Boxes", "Wreaths", "Potted Plants", "Simple Bouquets" };
 
-    public static async Task SeedAsync(CrmDbContext db, SubscriptionTier tier, IReadOnlyList<int> branchIds)
+    public static async Task SeedAsync(TenantDbContext db, SubscriptionTier tier, IReadOnlyList<int> branchIds)
     {
         try
         {
@@ -94,7 +94,7 @@ public static class DemoDataSeeder
         }
     }
 
-    private static async Task SeedInternalAsync(CrmDbContext db, DemoSize size, int shopNumber, IReadOnlyList<int> branchIds)
+    private static async Task SeedInternalAsync(TenantDbContext db, DemoSize size, int shopNumber, IReadOnlyList<int> branchIds)
     {
         int existingSales = await db.SalesTransactions.CountAsync();
         if (existingSales >= size.MinimumTransactions || branchIds.Count == 0)

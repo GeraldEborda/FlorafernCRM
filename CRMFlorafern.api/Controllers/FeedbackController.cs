@@ -23,12 +23,14 @@ public class FeedbackController : ControllerBase
 {
     private static readonly string[] Types = { "Inquiry", "Complaint", FeedbackStatus.FeedbackType };
 
-    private readonly CrmDbContext _db;
+    private readonly TenantDbContext _db;
+    private readonly MasterDbContext _master;   // accounts and the shop's name (master database)
     private readonly AuditLogger _audit;
 
-    public FeedbackController(CrmDbContext db, AuditLogger audit)
+    public FeedbackController(TenantDbContext db, MasterDbContext master, AuditLogger audit)
     {
         _db = db;
+        _master = master;
         _audit = audit;
     }
 
@@ -52,7 +54,7 @@ public class FeedbackController : ControllerBase
             .Distinct()
             .ToList();
 
-        var names = (await _db.Users
+        var names = (await _master.Users
                 .AsNoTracking()
                 .Where(u => userIds.Contains(u.UserId))
                 .Select(u => new { u.UserId, u.FirstName, u.LastName })

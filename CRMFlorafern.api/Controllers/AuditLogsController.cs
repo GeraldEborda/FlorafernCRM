@@ -11,8 +11,12 @@ using Microsoft.EntityFrameworkCore;
 namespace CRMFlorafern.api.Controllers;
 
 /// <summary>
-/// Read-only audit log. An Owner sees their own shop's entries (including what the Super Admin did to
-/// their shop); the Super Admin sees every entry, optionally for one shop.
+/// Read-only audit log. Each shop's own entries are in its database and the platform's (Super Admin
+/// actions) are in the master database, so the list is put together from both:
+///
+///   Owner        their shop's database + the master entries about their shop (what the Super Admin
+///                did to it, e.g. a plan change)
+///   Super Admin  the master database + every shop's database, or one shop's when tenantId is given
 /// </summary>
 [ApiController]
 [Route("api/audit-logs")]
@@ -22,15 +26,18 @@ public class AuditLogsController : ControllerBase
     private const int DefaultLimit = 500;
     private const int MaxLimit = 2000;
 
-    private readonly CrmDbContext _db;
+    private readonly MasterDbContext _master;
+    private readonly TenantDbContext _shop;
+    private readonly ITenantDbFactory _shops;
     private readonly ITenantContext _tenant;
 
-    public AuditLogsController(CrmDbContext db, ITenantContext tenant)
+    public AuditLogsController(MasterDbContext master, TenantDbContext shop, ITenantDbFactory shops, ITenantContext tenant)
     {
-        _db = db;
+        _master = master;
+        _shop = shop;
+        _shops = shops;
         _tenant = tenant;
     }
-
 
     /// <param name="from">Local date, inclusive.</param>
     /// <param name="to">Local date, inclusive.</param>
@@ -48,9 +55,7 @@ public class AuditLogsController : ControllerBase
     {
         int take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
 
-        var rows = await Newest(Filtered(from, to, action, search, tenantId))
-            .Take(take)
-            .ToListAsync();
+        var (rows, _) = await ReadAsync(from, to, action, search, tenantId, skip: 0, take);
 
         return Ok(await ToDtosAsync(rows));
     }
@@ -67,10 +72,8 @@ public class AuditLogsController : ControllerBase
         [FromQuery] int? pageSize)
     {
         var (p, size) = PagedResult<AuditLogDto>.Normalize(page, pageSize);
-        var query = Filtered(from, to, action, search, tenantId);
 
-        int total = await query.CountAsync();
-        var rows = await Newest(query).Skip((p - 1) * size).Take(size).ToListAsync();
+        var (rows, total) = await ReadAsync(from, to, action, search, tenantId, skip: (p - 1) * size, take: size);
 
         return Ok(new PagedResult<AuditLogDto>
         {
@@ -81,16 +84,64 @@ public class AuditLogsController : ControllerBase
         });
     }
 
-    private IQueryable<AuditLog> Filtered(DateTime? from, DateTime? to, string? action, string? search, int? tenantId)
+    /// <summary>
+    /// The newest matching entries across the databases the caller may read, and how many match in all.
+    /// Each database returns its own newest (skip + take) rows; those are merged and the page is cut from
+    /// the merged list, which is exactly the page of the combined log.
+    /// </summary>
+    private async Task<(List<AuditLog> Rows, int Total)> ReadAsync(
+        DateTime? from, DateTime? to, string? action, string? search, int? tenantId, int skip, int take)
     {
-        // The audit table is not tenant-filtered, so limit Owners to their shop here.
-        var query = _db.AuditLogs.AsNoTracking();
+        var merged = new List<AuditLog>();
+        int total = 0;
+
+        async Task AddAsync(IQueryable<AuditLog> source)
+        {
+            var query = Filtered(source, from, to, action, search);
+
+            total += await query.CountAsync();
+            merged.AddRange(await Newest(query).Take(skip + take).ToListAsync());
+        }
 
         if (!_tenant.IsSuperAdmin)
-            query = query.Where(a => a.TenantId == _tenant.TenantId);
-        else if (tenantId is int t)
-            query = query.Where(a => a.TenantId == t);
+        {
+            // The Owner's own shop: its database, plus the platform's entries about this shop.
+            int own = _tenant.TenantId!.Value;
 
+            await AddAsync(_shop.AuditLogs.AsNoTracking().Where(a => a.TenantId == own));
+            await AddAsync(_master.AuditLogs.AsNoTracking().Where(a => a.TenantId == own));
+        }
+        else
+        {
+            await AddAsync(tenantId is int one
+                ? _master.AuditLogs.AsNoTracking().Where(a => a.TenantId == one)
+                : _master.AuditLogs.AsNoTracking());
+
+            var shops = await _master.TenantDatabases
+                .AsNoTracking()
+                .Where(d => tenantId == null || d.TenantId == tenantId)
+                .Select(d => new { d.TenantId, d.Tenant!.Tier })
+                .ToListAsync();
+
+            foreach (var s in shops)
+            {
+                await using var shop = _shops.Open(s.TenantId, s.Tier);
+                await AddAsync(shop.AuditLogs.AsNoTracking());
+            }
+        }
+
+        var rows = merged
+            .OrderByDescending(a => a.CreatedAt)
+            .ThenByDescending(a => a.AuditLogId)
+            .Skip(skip)
+            .Take(take)
+            .ToList();
+
+        return (rows, total);
+    }
+
+    private static IQueryable<AuditLog> Filtered(IQueryable<AuditLog> query, DateTime? from, DateTime? to, string? action, string? search)
+    {
         if (from is DateTime f)
         {
             DateTime fromUtc = ShopClock.ToUtc(f.Date);
@@ -121,7 +172,7 @@ public class AuditLogsController : ControllerBase
     private async Task<List<AuditLogDto>> ToDtosAsync(List<AuditLog> rows)
     {
         var shopNames = _tenant.IsSuperAdmin
-            ? await _db.Tenants.AsNoTracking().ToDictionaryAsync(x => x.TenantId, x => x.Name)
+            ? await _master.Tenants.AsNoTracking().ToDictionaryAsync(x => x.TenantId, x => x.Name)
             : new Dictionary<int, string>();
 
         return rows.Select(a => new AuditLogDto

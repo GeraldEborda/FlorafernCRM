@@ -11,16 +11,17 @@ using Microsoft.EntityFrameworkCore;
 namespace CRMFlorafern.infrastructure.data;
 
 /// <summary>
-/// Creates the Super Admin and three demo shops, one per subscription tier, with their branches,
-/// subscription history and staff accounts. Safe to run on every start-up: shops are matched by
-/// Slug, branches by name and users by Username, and only what is missing is added.
+/// Creates the Super Admin and three demo shops, one per subscription tier, each in its own database,
+/// with their branches, subscription history and staff accounts. Safe to run on every start-up: shops
+/// are matched by Slug, branches by name and users by Username, and only what is missing is added.
 ///
-///   Shop               Tier        Branches              Sign-in names
-///   Florafern Flowers  Enterprise  Main, Lanang, Toril   owner, manager, florist, lanang.manager, toril.florist
-///   Bloom Corner       Small       Main                  small.owner, small.manager, small.florist
-///   Petal & Stem       Micro       Main                  micro.owner, micro.florist
+///   Shop (tenant)          Tier        Database                        Branches             Sign-in names
+///   Petal & Stem (A)       Micro       FlorafernCRM_petal_stem         Main                 micro.owner, micro.florist
+///   Bloom Corner (B)       Small       FlorafernCRM_bloom_corner       Main                 small.owner, small.manager, small.florist
+///   Florafern Flowers (C)  Enterprise  FlorafernCRM_florafern_flowers  Main, Lanang, Toril  owner, manager, florist, lanang.manager, toril.florist
 ///
-/// "Florafern Flowers" is also the shop the AddMultiTenancy migration moves pre-existing data into.
+/// The shops, their subscriptions and every account go into the master database; the branches (and the
+/// demo data added afterwards) into the shop's own database.
 ///
 /// Development only (see Program.cs): the passwords are public. The demo accounts can sign in straight
 /// away (no forced password change, for demos). Outside development only EnsureSuperAdminAsync runs, and
@@ -42,16 +43,13 @@ public static class DbSeeder
 
     private static readonly ShopSeed[] Shops =
     {
-        new("florafern", "Florafern Flowers", SubscriptionTier.Enterprise, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Enterprise),
-            "hello@florafern.ph", "09171234567", "Matina, Davao City",
-            new[] { MainBranchName, "Lanang Branch", "Toril Branch" },
+        new("petal-stem", "Petal & Stem", SubscriptionTier.Micro, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Micro),
+            "petalandstem@email.com", "09191234567", "Toril, Davao City",
+            new[] { MainBranchName },
             new[]
             {
-                new UserSeed("Elena", "Reyes", "owner", UserRole.Owner, "Owner@123"),
-                new UserSeed("Ramon", "Cruz", "manager", UserRole.Manager, "Manager@123"),
-                new UserSeed("Carla", "Mendoza", "florist", UserRole.Florist, "Florist@123"),
-                new UserSeed("Joel", "Santos", "lanang.manager", UserRole.Manager, "Manager@123", "Lanang Branch"),
-                new UserSeed("Mia", "Villanueva", "toril.florist", UserRole.Florist, "Florist@123", "Toril Branch")
+                new UserSeed("Lorna", "Aquino", "micro.owner", UserRole.Owner, "Owner@123"),
+                new UserSeed("Ben", "Ocampo", "micro.florist", UserRole.Florist, "Florist@123")
             }),
 
         new("bloom-corner", "Bloom Corner", SubscriptionTier.Small, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Small),
@@ -64,25 +62,28 @@ public static class DbSeeder
                 new UserSeed("Rica", "Flores", "small.florist", UserRole.Florist, "Florist@123")
             }),
 
-        new("petal-stem", "Petal & Stem", SubscriptionTier.Micro, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Micro),
-            "petalandstem@email.com", "09191234567", "Toril, Davao City",
-            new[] { MainBranchName },
+        new("florafern-flowers", "Florafern Flowers", SubscriptionTier.Enterprise, TierFeatures.DefaultMonthlyFee(SubscriptionTier.Enterprise),
+            "hello@florafern.ph", "09171234567", "Matina, Davao City",
+            new[] { MainBranchName, "Lanang Branch", "Toril Branch" },
             new[]
             {
-                new UserSeed("Lorna", "Aquino", "micro.owner", UserRole.Owner, "Owner@123"),
-                new UserSeed("Ben", "Ocampo", "micro.florist", UserRole.Florist, "Florist@123")
+                new UserSeed("Elena", "Reyes", "owner", UserRole.Owner, "Owner@123"),
+                new UserSeed("Ramon", "Cruz", "manager", UserRole.Manager, "Manager@123"),
+                new UserSeed("Carla", "Mendoza", "florist", UserRole.Florist, "Florist@123"),
+                new UserSeed("Joel", "Santos", "lanang.manager", UserRole.Manager, "Manager@123", "Lanang Branch"),
+                new UserSeed("Mia", "Villanueva", "toril.florist", UserRole.Florist, "Florist@123", "Toril Branch")
             })
     };
 
-    public static async Task<List<SeededShop>> SeedAsync(CrmDbContext db, ITenantContext tenantContext)
+    public static async Task<List<SeededShop>> SeedAsync(MasterDbContext master, TenantProvisioner provisioner, ITenantDbFactory shops)
     {
-        await SeedSuperAdminAsync(db);
+        await SeedSuperAdminAsync(master);
 
         var result = new List<SeededShop>();
 
         foreach (var shop in Shops)
         {
-            var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Slug == shop.Slug);
+            var tenant = await master.Tenants.FirstOrDefaultAsync(t => t.Slug == shop.Slug);
 
             if (tenant == null)
             {
@@ -98,16 +99,19 @@ public static class DbSeeder
                     CreatedAt = DateTime.UtcNow.AddMonths(-14)
                 };
 
-                db.Tenants.Add(tenant);
-                await db.SaveChangesAsync();
+                master.Tenants.Add(tenant);
+                await master.SaveChangesAsync();
             }
 
-            // From here on, queries only see this shop's rows.
-            tenantContext.SetTenant(tenant.TenantId, tenant.Tier, branchId: null);
+            // The shop's own database: created (with the tenant tables) the first time.
+            if (!await master.TenantDatabases.AnyAsync(d => d.TenantId == tenant.TenantId))
+                await provisioner.ProvisionAsync(master, tenant);
+
+            await using var db = shops.Open(tenant.TenantId, tenant.Tier);
 
             var branches = await SeedBranchesAsync(db, tenant, shop);
-            await SeedSubscriptionsAsync(db, tenant, shop);
-            await SeedUsersAsync(db, tenant, shop, branches);
+            await SeedSubscriptionsAsync(master, tenant, shop);
+            await SeedUsersAsync(master, tenant, shop, branches);
 
             int mainBranchId = branches.Single(b => b.IsMain).BranchId;
             result.Add(new SeededShop(
@@ -115,11 +119,10 @@ public static class DbSeeder
                 branches.Where(b => b.IsActive).Select(b => b.BranchId).ToList()));
         }
 
-        tenantContext.Clear();
         return result;
     }
 
-    private static async Task SeedSuperAdminAsync(CrmDbContext db)
+    private static async Task SeedSuperAdminAsync(MasterDbContext db)
     {
         if (await db.Users.AnyAsync(u => u.Username == "superadmin"))
             return;
@@ -131,7 +134,7 @@ public static class DbSeeder
         await db.SaveChangesAsync();
     }
 
-    private static async Task<List<Branch>> SeedBranchesAsync(CrmDbContext db, Tenant tenant, ShopSeed shop)
+    private static async Task<List<Branch>> SeedBranchesAsync(TenantDbContext db, Tenant tenant, ShopSeed shop)
     {
         var existing = await db.Branches.ToListAsync();
 
@@ -160,9 +163,9 @@ public static class DbSeeder
     }
 
     /// <summary>A short history per shop, so the Super Admin's Subscriptions screen has something to show.</summary>
-    private static async Task SeedSubscriptionsAsync(CrmDbContext db, Tenant tenant, ShopSeed shop)
+    private static async Task SeedSubscriptionsAsync(MasterDbContext db, Tenant tenant, ShopSeed shop)
     {
-        if (await db.Subscriptions.AnyAsync())
+        if (await db.Subscriptions.AnyAsync(s => s.TenantId == tenant.TenantId))
             return;
 
         DateTime today = DateTime.UtcNow.Date;
@@ -202,7 +205,7 @@ public static class DbSeeder
         await db.SaveChangesAsync();
     }
 
-    private static async Task SeedUsersAsync(CrmDbContext db, Tenant tenant, ShopSeed shop, List<Branch> branches)
+    private static async Task SeedUsersAsync(MasterDbContext db, Tenant tenant, ShopSeed shop, List<Branch> branches)
     {
         var usernames = shop.Users.Select(u => u.Username).ToList();
         var existing = await db.Users
@@ -247,7 +250,7 @@ public static class DbSeeder
     /// Created = true when one was added; Error = why none could be added (null when one already exists
     /// or was just created). Never uses a built-in password.
     /// </summary>
-    public static async Task<(bool Created, string? Error)> EnsureSuperAdminAsync(CrmDbContext db, string? username, string? password)
+    public static async Task<(bool Created, string? Error)> EnsureSuperAdminAsync(MasterDbContext db, string? username, string? password)
     {
         if (await db.Users.AnyAsync(u => u.Role == UserRole.SuperAdmin))
             return (false, null);

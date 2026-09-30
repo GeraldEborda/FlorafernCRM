@@ -25,11 +25,14 @@ public class User
     /// <summary>The shop this user works for. Null only for the SuperAdmin, who belongs to no shop.</summary>
     public int? TenantId { get; set; }
 
-    /// <summary>The branch this user is assigned to. Null = all branches of the shop (e.g. the Owner).</summary>
+    /// <summary>
+    /// The branch this user is assigned to. Null = all branches of the shop (e.g. the Owner).
+    /// The branch is a row in the shop's own database (users are in the master database), so this is
+    /// not a foreign key: the API checks the branch exists in that shop before assigning it.
+    /// </summary>
     public int? BranchId { get; set; }
 
     public Tenant? Tenant { get; set; }
-    public Branch? Branch { get; set; }
 
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

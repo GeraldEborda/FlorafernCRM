@@ -18,10 +18,11 @@ namespace CRMFlorafern.api.Controllers;
 [SessionAuth(UserRole.Owner)]
 public class SubscriptionController : ControllerBase
 {
-    private readonly CrmDbContext _db;
+    // Shops and their subscriptions are in the master database.
+    private readonly MasterDbContext _db;
     private readonly ITenantContext _tenant;
 
-    public SubscriptionController(CrmDbContext db, ITenantContext tenant)
+    public SubscriptionController(MasterDbContext db, ITenantContext tenant)
     {
         _db = db;
         _tenant = tenant;
@@ -32,9 +33,10 @@ public class SubscriptionController : ControllerBase
     {
         var tenant = await _db.Tenants.AsNoTracking().FirstAsync(t => t.TenantId == _tenant.TenantId);
 
-        // Subscriptions are tenant-filtered, so this is only this shop's history.
+        // The master database holds every shop's subscriptions: only this shop's history.
         var history = await _db.Subscriptions
             .AsNoTracking()
+            .Where(s => s.TenantId == tenant.TenantId)
             .OrderByDescending(s => s.StartDate)
             .Select(s => new SubscriptionDto
             {
