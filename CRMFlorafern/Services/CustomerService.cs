@@ -72,5 +72,15 @@ namespace CRMFlorafern.Services
                 () => _http.PutAsJsonAsync(
                     $"api/customers/{id}/status",
                     new SetCustomerStatusRequest { IsActive = isActive }));
+
+        /// <summary>The customer's balance payments and settlements (Credit &amp; Balances), newest first.</summary>
+        public Task<ApiResult<CreditHistoryDto>> GetBalancePaymentsAsync(int customerId) =>
+            ApiCall.SendAsync<CreditHistoryDto>(
+                () => _http.GetAsync($"api/credit/{customerId}/history"));
+
+        /// <summary>The Acknowledgement Receipt of one balance payment, to print it again.</summary>
+        public Task<ApiResult<CreditReceiptDto>> GetPaymentReceiptAsync(int creditPaymentId) =>
+            ApiCall.SendAsync<CreditReceiptDto>(
+                () => _http.GetAsync($"api/credit/payments/{creditPaymentId}/receipt"));
     }
 }

@@ -48,6 +48,15 @@ public class CreditHistoryDto
 
 public class CreditHistoryItemDto
 {
+    /// <summary>For reprinting the payment's receipt.</summary>
+    public int CreditPaymentId { get; set; }
+
+    /// <summary>"OR-2026-000123", as printed on the receipt.</summary>
+    public string ReceiptNumber { get; set; } = string.Empty;
+
+    /// <summary>Empty for payments recorded before the method was asked.</summary>
+    public string PaymentMethod { get; set; } = string.Empty;
+
     public string Kind { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public decimal BalanceAfter { get; set; }
@@ -60,6 +69,51 @@ public class RecordPaymentRequest
     public decimal Amount { get; set; }
     public string? Note { get; set; }
 
+    /// <summary>Cash, GCash, PayMaya or Card (required).</summary>
+    public string? PaymentMethod { get; set; }
+
     /// <summary>Branch that received the money (the header's branch picker); null = the user's working branch.</summary>
     public int? BranchId { get; set; }
+}
+
+/// <summary>
+/// The Acknowledgement Receipt of one balance payment or settlement: returned when the payment is
+/// recorded, and again by GET api/credit/payments/{id}/receipt to reprint it.
+/// </summary>
+public class CreditReceiptDto
+{
+    public int CreditPaymentId { get; set; }
+
+    /// <summary>"OR-2026-000123": the year the payment was recorded and its id.</summary>
+    public string ReceiptNumber { get; set; } = string.Empty;
+
+    public DateTime Date { get; set; }
+
+    public string ShopName { get; set; } = string.Empty;
+
+    /// <summary>The branch that received the money.</summary>
+    public string BranchName { get; set; } = string.Empty;
+
+    public int CustomerId { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string CustomerContact { get; set; } = string.Empty;
+
+    /// <summary>"Payment" or "Settle".</summary>
+    public string Kind { get; set; } = string.Empty;
+
+    public decimal Amount { get; set; }
+
+    /// <summary>Empty for payments recorded before the method was asked.</summary>
+    public string PaymentMethod { get; set; } = string.Empty;
+
+    public decimal BalanceBefore { get; set; }
+    public decimal BalanceAfter { get; set; }
+
+    /// <summary>True when this payment brought the balance to zero.</summary>
+    public bool FullySettled { get; set; }
+
+    /// <summary>The staff member who recorded it.</summary>
+    public string RecordedBy { get; set; } = string.Empty;
+
+    public string? Note { get; set; }
 }

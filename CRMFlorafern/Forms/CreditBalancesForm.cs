@@ -476,11 +476,37 @@ namespace CRMFlorafern
             // Recorded at the branch picked in the header (like a new sale); null = the user's own branch.
             using var dialog = new RecordPaymentForm(_service, account, settleMode, _session.ViewBranchId);
 
-            if (dialog.ShowDialog(this) == DialogResult.OK)
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+                return;
+
+            // The payment is saved: hand over the Acknowledgement Receipt (print / save as PDF).
+            if (dialog.Receipt != null)
             {
-                _selected = account;
-                await LoadAsync();
+                using var receipt = new PaymentReceiptForm(dialog.Receipt, justRecorded: true);
+                receipt.ShowDialog(this);
             }
+
+            _selected = account;
+            await LoadAsync();
+        }
+
+        /// <summary>"Receipt" in the history: shows a past payment's receipt again, to reprint or save it.</summary>
+        private async Task ReprintReceiptAsync(int creditPaymentId)
+        {
+            var result = await _service.GetReceiptAsync(creditPaymentId);
+
+            if (this.IsGone())
+                return;
+
+            if (!result.Success || result.Data == null)
+            {
+                MessageBox.Show(this, result.Message, "Unable to open the receipt",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            using var receipt = new PaymentReceiptForm(result.Data, justRecorded: false);
+            receipt.ShowDialog(this);
         }
 
         // =========================================================
@@ -580,7 +606,7 @@ namespace CRMFlorafern
             {
                 foreach (var item in result.Data.Items)
                 {
-                    pnlHistory.Controls.Add(new Label
+                    var kind = new Label
                     {
                         Text = item.Kind == "Settle" ? "Settled in full" : "Payment",
                         Font = FloraTheme.Bold(9F),
@@ -588,7 +614,24 @@ namespace CRMFlorafern
                         AutoSize = true,
                         UseMnemonic = false,
                         Location = new Point(20, y)
-                    });
+                    };
+                    pnlHistory.Controls.Add(kind);
+
+                    // Opens this payment's receipt again, to reprint it or save it as PDF.
+                    var link = new Label
+                    {
+                        Text = "Receipt",
+                        Font = _fAction,
+                        ForeColor = FloraTheme.Primary,
+                        Cursor = Cursors.Hand,
+                        AutoSize = true,
+                        UseMnemonic = false,
+                        Location = new Point(20 + kind.PreferredWidth + 6, y + 1)
+                    };
+
+                    int paymentId = item.CreditPaymentId;
+                    link.Click += async (_, _) => await ReprintReceiptAsync(paymentId);
+                    pnlHistory.Controls.Add(link);
 
                     pnlHistory.Controls.Add(new Label
                     {

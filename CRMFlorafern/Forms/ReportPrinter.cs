@@ -1,11 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Printing;
-using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Windows.Forms;
 using CRMFlorafern.domain.Dtos;
 
@@ -20,13 +17,10 @@ namespace CRMFlorafern
     ///   printer.Preview(this);
     ///   printer.ExportPdf(this, ReportPrinter.FileName(report.Title, "20260101_20260930"));
     ///
-    /// The PDF is made by printing to Windows' built-in "Microsoft Print to PDF" printer, so no PDF
-    /// library is needed.
+    /// The PDF is made by PdfExport (printing to Windows' built-in "Microsoft Print to PDF" printer).
     /// </summary>
     public sealed class ReportPrinter
     {
-        public const string PdfPrinterName = "Microsoft Print to PDF";
-
         private const float RowHeight = 20f;
         private const float HeaderRowHeight = RowHeight + 2f;   // the column headers and the line under them
         private const float NoteRoom = 20f;                      // kept free under the table for the note
@@ -120,112 +114,20 @@ namespace CRMFlorafern
         /// <summary>Shows the print preview (its toolbar prints to the chosen printer).</summary>
         public void Preview(IWin32Window owner)
         {
-            try
-            {
-                using var document = CreateDocument(null);
-                using var preview = new PrintPreviewDialog
-                {
-                    Document = document,
-                    Width = 1000,
-                    Height = 760
-                };
-
-                preview.ShowDialog(owner);
-            }
-            catch (InvalidPrinterException)
-            {
-                MessageBox.Show(owner,
-                    "No printer is set up on this computer. Add a printer in Windows Settings, or use Export PDF.",
-                    "Print", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            using var document = CreateDocument(null);
+            PdfExport.Preview(owner, document, 1000, 760);
         }
 
         // =========================================================
-        // EXPORT PDF
+        // EXPORT PDF (PdfExport: printed to "Microsoft Print to PDF")
         // =========================================================
 
         /// <summary>Asks where to save, then writes the PDF. True when the file was saved.</summary>
-        public bool ExportPdf(IWin32Window owner, string suggestedFileName)
-        {
-            if (!PrinterSettings.InstalledPrinters.Cast<string>().Contains(PdfPrinterName))
-            {
-                MessageBox.Show(owner,
-                    $"This computer does not have the \"{PdfPrinterName}\" printer, which is needed to save a PDF.\n\n" +
-                    "Turn it on in Windows: Settings > Apps > Optional features > More Windows features > " +
-                    $"\"{PdfPrinterName}\". Until then, use Print.",
-                    "Export PDF", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-
-            using var dialog = new SaveFileDialog
-            {
-                Title = "Export report as PDF",
-                Filter = "PDF file (*.pdf)|*.pdf",
-                DefaultExt = "pdf",
-                AddExtension = true,
-                FileName = suggestedFileName
-            };
-
-            if (dialog.ShowDialog(owner) != DialogResult.OK)
-                return false;
-
-            Cursor.Current = Cursors.WaitCursor;
-
-            try
-            {
-                SaveAsPdf(dialog.FileName);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                MessageBox.Show(owner,
-                    "You do not have permission to save in that folder. Please choose another folder.",
-                    "Export PDF", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-            catch (Exception ex) when (ex is IOException or InvalidPrinterException or Win32Exception)
-            {
-                MessageBox.Show(owner,
-                    "The PDF could not be saved. If a file with that name is open in a PDF viewer, close it and try again.\n\n" + ex.Message,
-                    "Export PDF", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-            finally
-            {
-                Cursor.Current = Cursors.Default;
-            }
-
-            MessageBox.Show(owner, "The report was saved as a PDF.", "Export PDF",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return true;
-        }
+        public bool ExportPdf(IWin32Window owner, string suggestedFileName) =>
+            PdfExport.Export(owner, CreateDocument, suggestedFileName, "report");
 
         /// <summary>Writes the report to a PDF file (replacing it), without asking anything.</summary>
-        public void SaveAsPdf(string path)
-        {
-            // Fails here, with a clear error, when the old file is still open in a viewer.
-            if (File.Exists(path))
-                File.Delete(path);
-
-            using (var document = CreateDocument(PdfPrinterName))
-            {
-                document.PrinterSettings.PrintToFile = true;
-                document.PrinterSettings.PrintFileName = path;
-                document.PrintController = new StandardPrintController();   // no "Printing page 1..." window
-                document.Print();
-            }
-
-            // Windows finishes writing the file a moment after Print() returns.
-            for (int i = 0; i < 100; i++)
-            {
-                var file = new FileInfo(path);
-                if (file.Exists && file.Length > 0)
-                    return;
-
-                Thread.Sleep(100);
-            }
-
-            throw new IOException("Windows did not create the PDF file.");
-        }
+        public void SaveAsPdf(string path) => PdfExport.Save(CreateDocument, path);
 
         // =========================================================
         // PAGE DRAWING

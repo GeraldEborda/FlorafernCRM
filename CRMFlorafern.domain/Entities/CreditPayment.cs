@@ -28,6 +28,9 @@ namespace CRMFlorafern.domain.Entities
 
         public string? Note { get; set; }
 
+        /// <summary>How the customer paid: Cash, GCash, PayMaya or Card. Null for payments recorded before this was asked.</summary>
+        public string? PaymentMethod { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public int? RecordedByUserId { get; set; }

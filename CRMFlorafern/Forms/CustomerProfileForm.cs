@@ -67,6 +67,11 @@ namespace CRMFlorafern
         private readonly DataGridView gridHistory = new();
         private readonly Label lblNoHistory = new();
 
+        // Balance payments (Credit & Balances), each with its receipt
+        private const string ColReceiptAction = "colReceiptAction";
+        private readonly DataGridView gridPayments = new();
+        private readonly Label lblNoPayments = new();
+
         public CustomerProfileForm(CustomerService service, SessionContext session, int customerId)
         {
             _service = service;
@@ -106,6 +111,7 @@ namespace CRMFlorafern
             BuildPreferencesCard(284);
             BuildOccasionsCard(284);
             BuildHistoryCard(592);
+            BuildPaymentsCard(918);
 
             ResumeLayout(false);
             PerformLayout();
@@ -331,6 +337,56 @@ namespace CRMFlorafern
             card.Controls.Add(lblNoHistory);
         }
 
+        /// <summary>
+        /// Payments and settlements of the customer's balance. It stays here after the balance is settled
+        /// (the customer then leaves the Credit &amp; Balances list), so a receipt can always be reprinted.
+        /// </summary>
+        private void BuildPaymentsCard(int y)
+        {
+            var card = NewCard(CardX, y, ContentW, 250, "Balance Payments");
+
+            FloraTheme.StyleGrid(gridPayments);
+
+            gridPayments.Location = new Point(1, 45);
+            gridPayments.Size = new Size(ContentW - 2, 190);
+            gridPayments.BorderStyle = BorderStyle.None;
+            gridPayments.AutoGenerateColumns = false;
+            gridPayments.RowTemplate.Height = 40;
+
+            gridPayments.Columns.Add(HistoryColumn("colReceiptNo", "RECEIPT NO.", 120, DataGridViewContentAlignment.MiddleLeft));
+            gridPayments.Columns.Add(HistoryColumn("colPayDate", "DATE", 95, DataGridViewContentAlignment.MiddleLeft));
+            gridPayments.Columns.Add(HistoryColumn("colPayKind", "TYPE", 105, DataGridViewContentAlignment.MiddleLeft));
+            gridPayments.Columns.Add(HistoryColumn("colPayMethod", "METHOD", 80, DataGridViewContentAlignment.MiddleLeft));
+            gridPayments.Columns.Add(HistoryColumn("colPayAmount", "AMOUNT", 90, DataGridViewContentAlignment.MiddleRight));
+            gridPayments.Columns.Add(HistoryColumn("colPayAfter", "BALANCE AFTER", 110, DataGridViewContentAlignment.MiddleRight));
+            gridPayments.Columns.Add(HistoryColumn("colPayNote", "NOTE", 180, DataGridViewContentAlignment.MiddleLeft));
+            gridPayments.Columns.Add(HistoryColumn(ColReceiptAction, "", 75, DataGridViewContentAlignment.MiddleCenter));
+
+            gridPayments.CellClick += async (_, e) =>
+            {
+                if (e.RowIndex >= 0 && e.ColumnIndex >= 0 &&
+                    gridPayments.Columns[e.ColumnIndex].Name == ColReceiptAction &&
+                    gridPayments.Rows[e.RowIndex].Tag is int paymentId)
+                {
+                    await ShowPaymentReceiptAsync(paymentId);
+                }
+            };
+
+            gridPayments.CellMouseMove += (_, e) =>
+                gridPayments.Cursor = e.RowIndex >= 0 && e.ColumnIndex >= 0 &&
+                    gridPayments.Columns[e.ColumnIndex].Name == ColReceiptAction ? Cursors.Hand : Cursors.Default;
+            gridPayments.CellMouseLeave += (_, _) => gridPayments.Cursor = Cursors.Default;
+
+            lblNoPayments.Text = "No balance payments yet.";
+            lblNoPayments.ForeColor = FloraTheme.TextMuted;
+            lblNoPayments.AutoSize = true;
+            lblNoPayments.Location = new Point(20, 62);
+            lblNoPayments.Visible = false;
+
+            card.Controls.Add(gridPayments);
+            card.Controls.Add(lblNoPayments);
+        }
+
         private static DataGridViewTextBoxColumn HistoryColumn(
             string name,
             string header,
@@ -408,11 +464,73 @@ namespace CRMFlorafern
 
                 _detail = result.Data;
                 ShowDetail(_detail);
+
+                await LoadPaymentsAsync();
             }
             finally
             {
                 UseWaitCursor = false;
             }
+        }
+
+        private async Task LoadPaymentsAsync()
+        {
+            var result = await _service.GetBalancePaymentsAsync(_customerId);
+
+            if (this.IsGone())
+                return;
+
+            gridPayments.Rows.Clear();
+
+            var items = result.Success && result.Data != null ? result.Data.Items : new List<CreditHistoryItemDto>();
+
+            foreach (var p in items)
+            {
+                int i = gridPayments.Rows.Add(
+                    p.ReceiptNumber,
+                    p.Date.ToLocalTime().ToString("yyyy-MM-dd"),
+                    p.Kind == "Settle" ? "Settled in full" : "Payment",
+                    Or(p.PaymentMethod),
+                    FloraTheme.Money(p.Amount),
+                    p.BalanceAfter > 0 ? FloraTheme.Money(p.BalanceAfter) : "Fully settled",
+                    Or(p.Note),
+                    "Receipt");
+
+                var row = gridPayments.Rows[i];
+                row.Tag = p.CreditPaymentId;
+
+                row.Cells["colPayAmount"].Style.ForeColor = FloraTheme.Success;
+                row.Cells["colPayAfter"].Style.ForeColor = p.BalanceAfter > 0 ? FloraTheme.Warning : FloraTheme.Success;
+
+                // Looks like the link it is.
+                row.Cells[ColReceiptAction].Style.ForeColor = FloraTheme.Primary;
+                row.Cells[ColReceiptAction].Style.SelectionForeColor = FloraTheme.Primary;
+                row.Cells[ColReceiptAction].Style.Font = FloraTheme.Bold(9F);
+            }
+
+            gridPayments.ClearSelection();
+
+            lblNoPayments.Text = result.Success ? "No balance payments yet." : "The balance payments could not be loaded.";
+            lblNoPayments.Visible = items.Count == 0;
+        }
+
+        /// <summary>"Receipt" on a balance payment: the Acknowledgement Receipt again, to print or save as PDF.</summary>
+        private async Task ShowPaymentReceiptAsync(int creditPaymentId)
+        {
+            var result = await _service.GetPaymentReceiptAsync(creditPaymentId);
+
+            if (this.IsGone())
+                return;
+
+            if (!result.Success || result.Data == null)
+            {
+                MessageBox.Show(this, result.Message, "Unable to open the receipt",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            using var receipt = new PaymentReceiptForm(result.Data, justRecorded: false);
+            receipt.ShowDialog(this);
         }
 
         private static string Or(string? value, string fallback = FloraTheme.Dash) =>

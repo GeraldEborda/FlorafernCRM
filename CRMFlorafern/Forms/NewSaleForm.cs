@@ -1279,7 +1279,8 @@ namespace CRMFlorafern
         // CONFIRM + COMPLETE
         // =========================================================
 
-        private static void AddRow(Panel parent, ref int y, string caption, string value,
+        /// <summary>One "caption ......... value" line of a summary or receipt (also used by PaymentReceiptForm).</summary>
+        internal static void AddRow(Panel parent, ref int y, string caption, string value,
             bool bold = false, Color? valueColor = null, bool separatorBefore = false)
         {
             if (separatorBefore)

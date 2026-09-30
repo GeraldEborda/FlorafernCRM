@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using CRMFlorafern.api.Auditing;
+using CRMFlorafern.api.Sales;
 using CRMFlorafern.api.Security;
+using CRMFlorafern.api.Time;
 using CRMFlorafern.domain.Dtos;
 using CRMFlorafern.domain.Entities;
 using CRMFlorafern.domain.Enums;
@@ -24,6 +26,7 @@ namespace CRMFlorafern.api.Controllers;
 public class CreditController : ControllerBase
 {
     private const int OverdueAfterDays = 14;
+    private const string MethodRequired = "Please choose how the customer paid: Cash, GCash, PayMaya or Card.";
 
     private readonly CrmDbContext _db;
     private readonly ITenantContext _tenant;
@@ -125,13 +128,18 @@ public class CreditController : ControllerBase
             .OrderByDescending(p => p.CreatedAt)
             .Select(p => new CreditHistoryItemDto
             {
+                CreditPaymentId = p.CreditPaymentId,
                 Kind = p.Kind,
                 Amount = p.Amount,
+                PaymentMethod = p.PaymentMethod ?? string.Empty,
                 BalanceAfter = p.BalanceAfter,
                 Note = p.Note,
                 Date = p.CreatedAt
             })
             .ToListAsync();
+
+        foreach (var p in payments)
+            p.ReceiptNumber = ReceiptNumber(p.CreditPaymentId, p.Date);
 
         var since = await _db.SalesTransactions.NotVoided()
             .AsNoTracking()
@@ -151,15 +159,38 @@ public class CreditController : ControllerBase
     }
 
     // =============================================================
+    // GET: api/credit/payments/{id}/receipt   (reprint)
+    // =============================================================
+
+    /// <summary>
+    /// The receipt of a recorded payment, for anyone who can see the customer's history (above).
+    /// The shop filter applies, so another shop's payment is "not found".
+    /// </summary>
+    [HttpGet("payments/{id:int}/receipt")]
+    public async Task<ActionResult<CreditReceiptDto>> GetReceipt(int id)
+    {
+        var payment = await _db.CreditPayments
+            .AsNoTracking()
+            .Include(p => p.Customer)
+            .Include(p => p.Branch)
+            .FirstOrDefaultAsync(p => p.CreditPaymentId == id);
+
+        if (payment?.Customer == null || payment.Branch == null)
+            return NotFound(new { message = "Payment not found." });
+
+        return Ok(await ToReceiptAsync(payment, payment.Customer, payment.Branch));
+    }
+
+    // =============================================================
     // POST: api/credit/{customerId}/pay   (partial or full payment)
     // =============================================================
 
     [HttpPost("{customerId:int}/pay")]
     [SessionAuth(UserRole.Owner, UserRole.Manager)]
-    public Task<ActionResult<CreditHistoryItemDto>> Pay(int customerId, [FromBody] RecordPaymentRequest request) =>
+    public Task<ActionResult<CreditReceiptDto>> Pay(int customerId, [FromBody] RecordPaymentRequest request) =>
         Concurrency.RetryOnceAsync(_db, () => PayCoreAsync(customerId, request));
 
-    private async Task<ActionResult<CreditHistoryItemDto>> PayCoreAsync(int customerId, RecordPaymentRequest request)
+    private async Task<ActionResult<CreditReceiptDto>> PayCoreAsync(int customerId, RecordPaymentRequest request)
     {
         if (request == null || request.Amount <= 0m)
             return BadRequest(new { message = "Please enter an amount greater than zero." });
@@ -179,6 +210,10 @@ public class CreditController : ControllerBase
         if (note != null && note.Length > 300)
             return BadRequest(new { message = "The note must be 300 characters or fewer." });
 
+        string? method = PaymentMethods.Normalize(request.PaymentMethod);
+        if (method == null)
+            return BadRequest(new { message = MethodRequired });
+
         var (branch, branchError) = await ResolveBranchAsync(request.BranchId);
         if (branchError != null)
             return BadRequest(new { message = branchError });
@@ -195,6 +230,7 @@ public class CreditController : ControllerBase
             BalanceBefore = before,
             BalanceAfter = customer.OutstandingBalance,
             Note = note,
+            PaymentMethod = method,
             CreatedAt = DateTime.UtcNow,
             RecordedByUserId = CurrentUserId()
         };
@@ -205,10 +241,10 @@ public class CreditController : ControllerBase
         await _db.SaveChangesAsync();
 
         await _audit.LogAsync(AuditActions.BalancePayment,
-            $"{NameOf(customer)} paid ₱{request.Amount:N2} (balance ₱{before:N2} → ₱{customer.OutstandingBalance:N2}).{NoteText(note)}",
+            $"{NameOf(customer)} paid ₱{request.Amount:N2} by {method} (balance ₱{before:N2} → ₱{customer.OutstandingBalance:N2}).{NoteText(note)}",
             "Customer", customerId);
 
-        return Ok(ToDto(payment));
+        return Ok(await ToReceiptAsync(payment, customer, branch));
     }
 
     // =============================================================
@@ -217,10 +253,10 @@ public class CreditController : ControllerBase
 
     [HttpPost("{customerId:int}/settle")]
     [SessionAuth(UserRole.Owner, UserRole.Manager)]
-    public Task<ActionResult<CreditHistoryItemDto>> Settle(int customerId, [FromBody] RecordPaymentRequest? request) =>
+    public Task<ActionResult<CreditReceiptDto>> Settle(int customerId, [FromBody] RecordPaymentRequest? request) =>
         Concurrency.RetryOnceAsync(_db, () => SettleCoreAsync(customerId, request));
 
-    private async Task<ActionResult<CreditHistoryItemDto>> SettleCoreAsync(int customerId, RecordPaymentRequest? request)
+    private async Task<ActionResult<CreditReceiptDto>> SettleCoreAsync(int customerId, RecordPaymentRequest? request)
     {
         var customer = await _db.Customers.FirstOrDefaultAsync(c => c.CustomerId == customerId);
 
@@ -233,6 +269,10 @@ public class CreditController : ControllerBase
         string? note = string.IsNullOrWhiteSpace(request?.Note) ? null : request!.Note!.Trim();
         if (note != null && note.Length > 300)
             return BadRequest(new { message = "The note must be 300 characters or fewer." });
+
+        string? method = PaymentMethods.Normalize(request?.PaymentMethod);
+        if (method == null)
+            return BadRequest(new { message = MethodRequired });
 
         var (branch, branchError) = await ResolveBranchAsync(request?.BranchId);
         if (branchError != null)
@@ -249,6 +289,7 @@ public class CreditController : ControllerBase
             BalanceBefore = before,
             BalanceAfter = 0m,
             Note = note,
+            PaymentMethod = method,
             CreatedAt = DateTime.UtcNow,
             RecordedByUserId = CurrentUserId()
         };
@@ -260,10 +301,10 @@ public class CreditController : ControllerBase
         await _db.SaveChangesAsync();
 
         await _audit.LogAsync(AuditActions.BalanceSettled,
-            $"Settled {NameOf(customer)}'s balance of ₱{before:N2} (balance → ₱0.00).{NoteText(note)}",
+            $"Settled {NameOf(customer)}'s balance of ₱{before:N2} by {method} (balance → ₱0.00).{NoteText(note)}",
             "Customer", customerId);
 
-        return Ok(ToDto(payment));
+        return Ok(await ToReceiptAsync(payment, customer, branch));
     }
 
     // =============================================================
@@ -326,12 +367,43 @@ public class CreditController : ControllerBase
 
     private static string NoteText(string? note) => note == null ? string.Empty : $" Note: {note}";
 
-    private static CreditHistoryItemDto ToDto(CreditPayment p) => new()
+    /// <summary>"OR-2026-000123": the (local) year the payment was recorded and its id.</summary>
+    private static string ReceiptNumber(int creditPaymentId, DateTime createdAtUtc) =>
+        $"OR-{ShopClock.ToLocal(createdAtUtc).Year}-{creditPaymentId:D6}";
+
+    /// <summary>The receipt of a payment. RecordedBy is looked up (Users are not tenant-filtered, the id is ours).</summary>
+    private async Task<CreditReceiptDto> ToReceiptAsync(CreditPayment p, Customer customer, Branch branch)
     {
-        Kind = p.Kind,
-        Amount = p.Amount,
-        BalanceAfter = p.BalanceAfter,
-        Note = p.Note,
-        Date = p.CreatedAt
-    };
+        string shopName = await _db.Tenants.AsNoTracking()
+            .Where(t => t.TenantId == p.TenantId)
+            .Select(t => t.Name)
+            .FirstOrDefaultAsync() ?? string.Empty;
+
+        string recordedBy = p.RecordedByUserId is int userId
+            ? await _db.Users.AsNoTracking()
+                .Where(u => u.UserId == userId)
+                .Select(u => (u.FirstName + " " + u.LastName).Trim())
+                .FirstOrDefaultAsync() ?? string.Empty
+            : string.Empty;
+
+        return new CreditReceiptDto
+        {
+            CreditPaymentId = p.CreditPaymentId,
+            ReceiptNumber = ReceiptNumber(p.CreditPaymentId, p.CreatedAt),
+            Date = p.CreatedAt,
+            ShopName = shopName,
+            BranchName = branch.Name,
+            CustomerId = customer.CustomerId,
+            CustomerName = NameOf(customer),
+            CustomerContact = customer.ContactNumber ?? string.Empty,
+            Kind = p.Kind,
+            Amount = p.Amount,
+            PaymentMethod = p.PaymentMethod ?? string.Empty,
+            BalanceBefore = p.BalanceBefore,
+            BalanceAfter = p.BalanceAfter,
+            FullySettled = p.BalanceAfter <= 0m,
+            RecordedBy = recordedBy,
+            Note = p.Note
+        };
+    }
 }

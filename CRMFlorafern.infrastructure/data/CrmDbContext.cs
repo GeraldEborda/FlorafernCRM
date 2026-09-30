@@ -318,6 +318,7 @@ namespace CRMFlorafern.infrastructure.data
                 entity.Property(x => x.BalanceBefore).HasPrecision(18, 2);
                 entity.Property(x => x.BalanceAfter).HasPrecision(18, 2);
                 entity.Property(x => x.Note).HasMaxLength(300);
+                entity.Property(x => x.PaymentMethod).HasMaxLength(30);
 
                 entity.HasOne(x => x.Customer)
                     .WithMany()

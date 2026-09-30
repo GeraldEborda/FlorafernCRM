@@ -19,10 +19,14 @@ namespace CRMFlorafern
         private readonly int? _branchId;
 
         private readonly RoundedTextBox txtAmount = new();
+        private readonly ChipPicker chipMethod = new(new[] { "Cash", "GCash", "PayMaya", "Card" }, 372);   // as in New Sale
         private readonly RoundedTextBox txtNote = new();
         private readonly RoundedButton btnSave = new();
         private readonly RoundedButton btnCancel = new();
         private readonly Label lblError = new();
+
+        /// <summary>The receipt of the payment, once it has been saved (DialogResult.OK).</summary>
+        public CreditReceiptDto? Receipt { get; private set; }
 
         /// <param name="branchId">Branch that receives the money (the header's branch picker); null = the user's own branch.</param>
         public RecordPaymentForm(CreditService service, CreditAccountDto account, bool settleMode, int? branchId)
@@ -41,7 +45,7 @@ namespace CRMFlorafern
 
             Text = _settleMode ? "Settle Balance" : "Record Payment";
             Icon = Branding.AppIcon;
-            ClientSize = new Size(420, _settleMode ? 300 : 340);
+            ClientSize = new Size(420, _settleMode ? 366 : 406);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
@@ -106,6 +110,22 @@ namespace CRMFlorafern
 
             Controls.Add(new Label
             {
+                Text = "Payment method",
+                Font = FloraTheme.Bold(8.5F),
+                AutoSize = true,
+                UseMnemonic = false,
+                Location = new Point(24, y)
+            });
+
+            chipMethod.SingleSelect = true;
+            chipMethod.SelectValue("Cash");
+            chipMethod.Location = new Point(24, y + 22);
+            Controls.Add(chipMethod);
+
+            y += 66;
+
+            Controls.Add(new Label
+            {
                 Text = "Note (optional)",
                 Font = FloraTheme.Bold(8.5F),
                 AutoSize = true,
@@ -115,7 +135,7 @@ namespace CRMFlorafern
 
             txtNote.Location = new Point(24, y + 20);
             txtNote.Width = 372;
-            txtNote.PlaceholderText = "Cash payment, GCash, etc.";
+            txtNote.PlaceholderText = "Reference number, remarks, etc.";
             txtNote.MaxLength = 300;
             Controls.Add(txtNote);
 
@@ -170,14 +190,21 @@ namespace CRMFlorafern
                 }
             }
 
+            string method = chipMethod.SelectedValue;
+            if (string.IsNullOrEmpty(method))
+            {
+                ShowError("Please choose a payment method.");
+                return;
+            }
+
             btnSave.Enabled = false;
             UseWaitCursor = true;
 
             try
             {
                 var result = _settleMode
-                    ? await _service.SettleAsync(_account.CustomerId, note, _branchId)
-                    : await _service.PayAsync(_account.CustomerId, amount, note, _branchId);
+                    ? await _service.SettleAsync(_account.CustomerId, method, note, _branchId)
+                    : await _service.PayAsync(_account.CustomerId, amount, method, note, _branchId);
 
                 if (!result.Success)
                 {
@@ -185,6 +212,7 @@ namespace CRMFlorafern
                     return;
                 }
 
+                Receipt = result.Data;
                 DialogResult = DialogResult.OK;
             }
             finally

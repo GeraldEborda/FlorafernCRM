@@ -23,18 +23,25 @@ namespace CRMFlorafern.Services
             ApiCall.SendAsync<CreditHistoryDto>(
                 () => _http.GetAsync($"api/credit/{customerId}/history"));
 
+        /// <param name="method">Cash, GCash, PayMaya or Card.</param>
         /// <param name="branchId">The branch picked in the header; null = the user's working branch.</param>
-        public Task<ApiResult<CreditHistoryItemDto>> PayAsync(int customerId, decimal amount, string? note, int? branchId) =>
-            ApiCall.SendAsync<CreditHistoryItemDto>(
+        public Task<ApiResult<CreditReceiptDto>> PayAsync(int customerId, decimal amount, string method, string? note, int? branchId) =>
+            ApiCall.SendAsync<CreditReceiptDto>(
                 () => _http.PostAsJsonAsync(
                     $"api/credit/{customerId}/pay",
-                    new RecordPaymentRequest { Amount = amount, Note = note, BranchId = branchId }));
+                    new RecordPaymentRequest { Amount = amount, PaymentMethod = method, Note = note, BranchId = branchId }));
 
+        /// <param name="method">Cash, GCash, PayMaya or Card.</param>
         /// <param name="branchId">The branch picked in the header; null = the user's working branch.</param>
-        public Task<ApiResult<CreditHistoryItemDto>> SettleAsync(int customerId, string? note, int? branchId) =>
-            ApiCall.SendAsync<CreditHistoryItemDto>(
+        public Task<ApiResult<CreditReceiptDto>> SettleAsync(int customerId, string method, string? note, int? branchId) =>
+            ApiCall.SendAsync<CreditReceiptDto>(
                 () => _http.PostAsJsonAsync(
                     $"api/credit/{customerId}/settle",
-                    new RecordPaymentRequest { Note = note, BranchId = branchId }));
+                    new RecordPaymentRequest { PaymentMethod = method, Note = note, BranchId = branchId }));
+
+        /// <summary>The receipt of a payment already recorded, to print it again.</summary>
+        public Task<ApiResult<CreditReceiptDto>> GetReceiptAsync(int creditPaymentId) =>
+            ApiCall.SendAsync<CreditReceiptDto>(
+                () => _http.GetAsync($"api/credit/payments/{creditPaymentId}/receipt"));
     }
 }
